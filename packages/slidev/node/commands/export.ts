@@ -345,7 +345,12 @@ export async function exportSlides({
     }
     catch {}
 
-    const remainingLoaders = await page.locator('.slidev-slide-loading').count().catch(() => 0)
+    const loaderWaitStart = Date.now()
+    let remainingLoaders = await page.locator('.slidev-slide-loading').count().catch(() => 0)
+    while (remainingLoaders > 0 && Date.now() - loaderWaitStart < timeout) {
+      await page.waitForTimeout(500)
+      remainingLoaders = await page.locator('.slidev-slide-loading').count().catch(() => 0)
+    }
     if (remainingLoaders > 0)
       throw new Error(`Handout export aborted: ${remainingLoaders} slide preview(s) still loading`)
 
