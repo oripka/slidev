@@ -9,6 +9,7 @@ import 'shiki-magic-move/style.css'
 
 import './vars.css'
 import './index.css'
+import './vclick.css'
 import './code.css'
 import './katex.css'
 import './transitions.css'
