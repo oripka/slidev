@@ -116,8 +116,9 @@ export function extractImagesUsage(content: string, frontmatter: Record<string, 
       images.add(url.trim())
   }
 
-  // Vue bound props: :src="'/path/to/img.png'"
-  for (const [, url] of stripped.matchAll(/:(?:src|image)=["']'([^']+)'["']/g)) {
+  // Vue bound props with a string literal: :src="'/path/to/img.png'" or :src='"/path/to/img.png"'
+  for (const [, , singleQuotedUrl, doubleQuotedUrl] of stripped.matchAll(/:(?:src|image)=(["'])(?:'([^']+)'|"([^"]+)")\1/g)) {
+    const url = singleQuotedUrl || doubleQuotedUrl
     if (url && !url.startsWith('data:') && IMAGE_EXTENSIONS.test(url))
       images.add(url.trim())
   }

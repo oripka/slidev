@@ -1,6 +1,9 @@
 import type { ResolvedSlidevOptions, SlideInfo, SlidePatch, SlidevData, SlidevServerOptions } from '@slidev/types'
 import type { LoadResult } from 'rollup'
 import type { ModuleNode, Plugin, ViteDevServer } from 'vite'
+import { Buffer } from 'node:buffer'
+import fs from 'node:fs/promises'
+import path from 'node:path'
 import { notNullish, range } from '@antfu/utils'
 import * as parser from '@slidev/parser/fs'
 import equal from 'fast-deep-equal'
@@ -19,6 +22,121 @@ import { templateTitleRendererMd } from '../virtual/titles'
 import { regexSlideFacadeId, regexSlideReqPath, regexSlideSourceId } from './common'
 
 const RE_WORD_CHARS_ONLY = /^[\w-]+$/
+const RE_INSERT_SLIDE_REQ_PATH = /^\/__slidev\/slides\/(\d+)\/insert-after(?:\?.*)?$/
+const RE_DELETE_SLIDE_REQ_PATH = /^\/__slidev\/slides\/(\d+)\/delete(?:\?.*)?$/
+const RE_DATA_URL_IMAGE = /^data:(image\/(?:png|jpe?g|gif|webp|avif|svg\+xml));base64,([\s\S]+)$/
+const RE_LINE_BREAK = /\r?\n/
+const RE_TRAILING_SPACE = /\s+$/
+
+interface InsertSlideBody {
+  title?: string
+  image?: string
+  imageDataUrl?: string
+}
+
+const imageExtensions: Record<string, string> = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+  'image/avif': 'avif',
+  'image/svg+xml': 'svg',
+}
+
+function slugifySlideAssetName(input: string) {
+  const slug = input
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '')
+  return slug || 'slide-image'
+}
+
+function escapeMarkdownImageText(input: string) {
+  return input.replace(/[[\]\\`*_{}<>]/g, '\\$&')
+}
+
+async function saveInsertedSlideImage(userRoot: string, body: InsertSlideBody) {
+  if (body.image?.trim())
+    return body.image.trim()
+
+  if (!body.imageDataUrl)
+    return ''
+
+  const match = body.imageDataUrl.match(RE_DATA_URL_IMAGE)
+  if (!match)
+    throw new Error('Unsupported image data URL')
+
+  const [, mime, base64] = match
+  const ext = imageExtensions[mime]
+  if (!ext)
+    throw new Error(`Unsupported image type: ${mime}`)
+
+  const dir = path.join(userRoot, 'public', 'slidev-assets')
+  await fs.mkdir(dir, { recursive: true })
+
+  const filename = `${Date.now()}-${slugifySlideAssetName(body.title || 'slide-image')}.${ext}`
+  await fs.writeFile(path.join(dir, filename), Buffer.from(base64, 'base64'))
+  return `/slidev-assets/${filename}`
+}
+
+function createInsertedImageSlide(title: string, image: string) {
+  const lines = [
+    '---',
+    'layout: default',
+  ]
+
+  if (title)
+    lines.push(`title: ${JSON.stringify(title)}`)
+
+  if (image) {
+    lines.push(
+      'dragPos:',
+      '  image: 80,105,820,400',
+    )
+  }
+
+  lines.push('---', '')
+
+  if (title)
+    lines.push(`# ${escapeMarkdownImageText(title)}`, '')
+
+  if (image) {
+    lines.push(
+      '<VDrag pos="image">',
+      `  <img :src='${JSON.stringify(image)}' class="w-full h-full object-contain" />`,
+      '</VDrag>',
+      '',
+    )
+  }
+  else if (!title) {
+    lines.push('# New Slide', '')
+  }
+
+  return lines.join('\n').trimEnd()
+}
+
+async function deleteGeneratedSlideAssets(userRoot: string, images: string[] = []) {
+  const deleted: string[] = []
+  await Promise.all(images.map(async (image) => {
+    if (!image.startsWith('/slidev-assets/'))
+      return
+    const relativePath = image.slice(1)
+    if (relativePath.includes('..'))
+      return
+
+    const filepath = path.join(userRoot, 'public', relativePath)
+    await fs.rm(filepath, { force: true })
+    deleted.push(image)
+  }))
+  return deleted
+}
+
+function deleteSlideFromMarkdown(raw: string, start: number, end: number) {
+  const lines = raw.split(RE_LINE_BREAK)
+  lines.splice(start, end - start)
+  return `${lines.join('\n').replace(RE_TRAILING_SPACE, '')}\n`
+}
 
 export function createSlidesLoader(
   options: ResolvedSlidevOptions,
@@ -76,6 +194,82 @@ export function createSlidesLoader(
       updateServerWatcher()
 
       server.middlewares.use(async (req, res, next) => {
+        const insertMatch = req.url?.match(RE_INSERT_SLIDE_REQ_PATH)
+        if (insertMatch && req.method === 'POST') {
+          const [, no] = insertMatch
+          const idx = Number.parseInt(no) - 1
+          const current = data.slides[idx]?.source
+          if (!current) {
+            res.statusCode = 404
+            res.setHeader('Content-Type', 'application/json')
+            res.write(JSON.stringify({ error: 'Slide not found' }))
+            return res.end()
+          }
+
+          try {
+            const body: InsertSlideBody = await getBodyJson(req)
+            const image = await saveInsertedSlideImage(options.userRoot, body)
+            const title = body.title?.trim() || ''
+            const insertedSlide = createInsertedImageSlide(title, image)
+            const markdown = data.markdownFiles[current.filepath]
+            const lines = markdown.raw.split(RE_LINE_BREAK)
+            if (current.end < lines.length) {
+              const [, ...insertedSlideBody] = insertedSlide.split('\n')
+              lines.splice(current.end + 1, 0, insertedSlideBody.join('\n'), '---')
+            }
+            else {
+              lines.splice(current.end, 0, insertedSlide)
+            }
+            await fs.writeFile(current.filepath, `${lines.join('\n').replace(RE_TRAILING_SPACE, '')}\n`, 'utf-8')
+
+            res.statusCode = 200
+            res.setHeader('Content-Type', 'application/json')
+            res.write(JSON.stringify({ no: idx + 2, image }))
+            return res.end()
+          }
+          catch (error) {
+            res.statusCode = 400
+            res.setHeader('Content-Type', 'application/json')
+            res.write(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
+            return res.end()
+          }
+        }
+
+        const deleteMatch = req.url?.match(RE_DELETE_SLIDE_REQ_PATH)
+        if (deleteMatch && req.method === 'DELETE') {
+          const [, no] = deleteMatch
+          const idx = Number.parseInt(no) - 1
+          const slide = data.slides[idx]
+          const current = slide?.source
+          if (!current) {
+            res.statusCode = 404
+            res.setHeader('Content-Type', 'application/json')
+            res.write(JSON.stringify({ error: 'Slide not found' }))
+            return res.end()
+          }
+
+          try {
+            const markdown = data.markdownFiles[current.filepath]
+            const fileContent = deleteSlideFromMarkdown(markdown.raw, current.start, current.end)
+            const deletedAssets = await deleteGeneratedSlideAssets(options.userRoot, current.images || slide.images)
+            await fs.writeFile(current.filepath, fileContent, 'utf-8')
+
+            res.statusCode = 200
+            res.setHeader('Content-Type', 'application/json')
+            res.write(JSON.stringify({
+              no: Math.max(1, Math.min(idx + 1, data.slides.length - 1)),
+              deletedAssets,
+            }))
+            return res.end()
+          }
+          catch (error) {
+            res.statusCode = 400
+            res.setHeader('Content-Type', 'application/json')
+            res.write(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
+            return res.end()
+          }
+        }
+
         const match = req.url?.match(regexSlideReqPath)
         if (!match)
           return next()

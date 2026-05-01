@@ -415,6 +415,12 @@ Some text
       expect(images).toEqual(['/static/image.png'])
     })
 
+    it('extracts Vue bound props with double-quoted string literals', () => {
+      const content = `<img :src='"/slidev-assets/screenshot.png"' />`
+      const images = extractImagesUsage(content, {})
+      expect(images).toEqual(['/slidev-assets/screenshot.png'])
+    })
+
     it('extracts CSS url()', () => {
       const content = `
 <div style="background: url(/bg/image.png)">
