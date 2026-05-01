@@ -56,6 +56,10 @@ function escapeMarkdownImageText(input: string) {
   return input.replace(/[[\]\\`*_{}<>]/g, '\\$&')
 }
 
+function trimString(value: unknown) {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
 async function saveInsertedSlideImage(userRoot: string, body: InsertSlideBody) {
   if (body.image?.trim())
     return body.image.trim()
@@ -209,7 +213,7 @@ export function createSlidesLoader(
           try {
             const body: InsertSlideBody = await getBodyJson(req)
             const image = await saveInsertedSlideImage(options.userRoot, body)
-            const title = body.title?.trim() || ''
+            const title = trimString(body.title)
             const insertedSlide = createInsertedImageSlide(title, image)
             const markdown = data.markdownFiles[current.filepath]
             const lines = markdown.raw.split(RE_LINE_BREAK)
@@ -396,7 +400,7 @@ export function createSlidesLoader(
         if (
           !hmrSlidesIndexes.has(i)
           && a.content.trim() === b.content.trim()
-          && a.title?.trim() === b.title?.trim()
+          && trimString(a.title) === trimString(b.title)
           && equal(a.frontmatter, b.frontmatter)
         ) {
           if (a.note !== b.note) {
