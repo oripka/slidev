@@ -2,6 +2,7 @@
 import type { ClicksContext, SlideRoute } from '@slidev/types'
 import { useHead } from '@unhead/vue'
 import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
+import { useRoute } from 'vue-router'
 import { createFixedClicks } from '../composables/useClicks'
 import { useNav } from '../composables/useNav'
 import { CLICKS_MAX } from '../constants'
@@ -20,6 +21,7 @@ const cardWidth = 450
 useHead({ title: `Overview - ${slidesTitle}` })
 
 const { openInEditor, slides } = useNav()
+const currentRoute = useRoute()
 
 const blocks: Map<number, HTMLElement> = reactive(new Map())
 const activeBlocks = ref<number[]>([])
@@ -30,6 +32,14 @@ const totalClicks = computed(() => slides.value.map(route => getSlideClicks(rout
 
 const activeSlide = shallowRef<SlideRoute>()
 const clicksContextMap = new WeakMap<SlideRoute, ClicksContext>()
+const selectedSlideNo = computed(() => {
+  const raw = currentRoute.query.slide
+  const slide = Number(Array.isArray(raw) ? raw[0] : raw)
+  return Number.isInteger(slide) && slide >= 1 && slide <= slides.value.length
+    ? slide
+    : undefined
+})
+
 function getClicksContext(route: SlideRoute) {
   // We create a local clicks context to calculate the total clicks of the slide
   if (!clicksContextMap.has(route))
@@ -93,10 +103,10 @@ function openSlideInNewTab(path: string) {
   a.click()
 }
 
-function scrollToSlide(idx: number) {
+function scrollToSlide(idx: number, behavior: ScrollBehavior = 'smooth', block: ScrollLogicalPosition = 'start') {
   const el = blocks.get(idx)
   if (el)
-    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    el.scrollIntoView({ behavior, block })
 }
 
 function onMarkerClick(e: MouseEvent, clicks: number, route: SlideRoute) {
@@ -110,6 +120,8 @@ function onMarkerClick(e: MouseEvent, clicks: number, route: SlideRoute) {
 
 onMounted(() => {
   nextTick(() => {
+    if (selectedSlideNo.value)
+      scrollToSlide(selectedSlideNo.value - 1, 'auto', 'center')
     checkActiveBlocks()
   })
 })
@@ -128,7 +140,10 @@ onMounted(() => {
           >
             <button
               class="relative transition duration-300 w-8 h-8 rounded hover:bg-active hover:op100"
-              :class="activeBlocks.includes(idx) ? 'op100 text-primary bg-gray:5' : 'op20'"
+              :class="[
+                activeBlocks.includes(idx) ? 'op100 text-primary bg-gray:5' : 'op20',
+                selectedSlideNo === route.no ? 'important:op100 ring-1 ring-primary text-primary' : '',
+              ]"
               @click="scrollToSlide(idx)"
             >
               <div>{{ idx + 1 }}</div>
@@ -172,10 +187,13 @@ onMounted(() => {
         :key="route.no"
         :ref="el => blocks.set(idx, el as any)"
         class="relative border-t border-main of-hidden flex gap-4 min-h-50 group"
-        :class="idx === 0 ? 'pt5' : ''"
+        :class="[idx === 0 ? 'pt5' : '', selectedSlideNo === route.no ? 'bg-primary:5' : '']"
       >
         <div class="select-none w-13 text-right my4 flex flex-col gap-1 items-end">
-          <div class="text-3xl op20 mb2">
+          <div
+            class="text-3xl mb2"
+            :class="selectedSlideNo === route.no ? 'op100 text-primary font-bold' : 'op20'"
+          >
             {{ idx + 1 }}
           </div>
           <IconButton
@@ -197,6 +215,7 @@ onMounted(() => {
         <div class="flex flex-col gap-2 my5" :style="{ width: `${cardWidth}px` }">
           <div
             class="border rounded border-main overflow-hidden bg-main select-none h-max"
+            :class="selectedSlideNo === route.no ? 'important:border-primary ring-2 ring-primary ring-op30' : ''"
             @dblclick="openSlideInNewTab(getSlidePath(route, false))"
           >
             <SlideContainer

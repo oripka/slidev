@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useEventListener } from '@vueuse/core'
-import { computed, ref, watchEffect } from 'vue'
+import { computed, nextTick, ref, watch, watchEffect } from 'vue'
 import { createFixedClicks } from '../composables/useClicks'
 import { useNav } from '../composables/useNav'
 import { CLICKS_MAX } from '../constants'
@@ -16,6 +16,7 @@ import SlideWrapper from './SlideWrapper.vue'
 
 const nav = useNav()
 const { currentSlideNo, go: goSlide, slides } = nav
+const overviewSlideRefs = ref<HTMLElement[]>([])
 
 function close() {
   showOverview.value = false
@@ -30,6 +31,12 @@ function focus(page: number) {
   if (page === currentOverviewPage.value)
     return true
   return false
+}
+
+function scrollToOverviewPage(behavior: ScrollBehavior = 'smooth') {
+  const el = overviewSlideRefs.value[currentOverviewPage.value - 1]
+  if (el)
+    el.scrollIntoView({ behavior, block: 'center', inline: 'center' })
 }
 
 const xs = breakpoints.smaller('xs')
@@ -50,6 +57,11 @@ const rowCount = computed(() => {
 })
 
 const keyboardBuffer = ref<string>('')
+const slidesOverviewHref = computed(() => {
+  const query = new URLSearchParams(location.search)
+  query.set('slide', String(currentSlideNo.value))
+  return `${pathPrefix}overview?${query}`
+})
 
 async function captureSlidesOverview() {
   showOverview.value = false
@@ -107,6 +119,20 @@ watchEffect(() => {
   // Watch rowCount, make sure up and down shortcut work correctly.
   overviewRowCount.value = rowCount.value
 })
+
+watch(showOverview, async (show) => {
+  if (!show)
+    return
+  await nextTick()
+  scrollToOverviewPage('auto')
+})
+
+watch(currentOverviewPage, async () => {
+  if (!showOverview.value)
+    return
+  await nextTick()
+  scrollToOverviewPage()
+})
 </script>
 
 <template>
@@ -128,11 +154,12 @@ watchEffect(() => {
         <div
           v-for="(route, idx) of slides"
           :key="route.no"
+          :ref="el => overviewSlideRefs[idx] = el as HTMLElement"
           class="relative"
         >
           <div
             class="inline-block border rounded overflow-hidden bg-main hover:border-primary transition"
-            :class="(focus(idx + 1) || currentOverviewPage === idx + 1) ? 'border-primary' : 'border-main'"
+            :class="focus(idx + 1) ? 'border-primary ring-2 ring-primary ring-op35 shadow-lg' : 'border-main'"
             @click="go(route.no)"
           >
             <SlideContainer
@@ -178,7 +205,7 @@ watchEffect(() => {
       as="a"
       title="Slides Overview"
       target="_blank"
-      :href="`${pathPrefix}overview`"
+      :href="slidesOverviewHref"
       tab-index="-1"
       class="text-2xl"
     >
