@@ -1,4 +1,12 @@
 catalogMode: prefer
+minimumReleaseAge: 10080
+strictDepBuilds: true
+blockExoticSubdeps: true
+packageManagerStrict: true
+preferFrozenLockfile: true
+savePrefix: ''
+strictSsl: true
+verifyStoreIntegrity: true
 ignoreWorkspaceRootCheck: true
 shamefullyHoist: true
 shellEmulator: true
@@ -173,12 +181,12 @@ catalogs:
     volar-service-yaml: ^0.0.64
     vscode-uri: ^3.1.0
     yaml-language-server: ^1.21.0
-onlyBuiltDependencies:
-  - '@vscode/vsce-sign'
-  - cypress
-  - esbuild
-  - keytar
-  - playwright-chromium
-  - simple-git-hooks
-  - typeit
-  - unrs-resolver
+allowBuilds:
+  '@vscode/vsce-sign': true
+  cypress: true
+  esbuild: true
+  keytar: true
+  playwright-chromium: true
+  simple-git-hooks: true
+  typeit: true
+  unrs-resolver: true
