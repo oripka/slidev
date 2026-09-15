@@ -48,7 +48,7 @@ export function usePreloadImages(
   if (config === false)
     return
 
-  const ahead = (typeof config === 'object' && config?.ahead) || 3
+  const ahead = Math.max(0, Math.min(10, Math.floor((typeof config === 'object' ? config.ahead : undefined) ?? 3)))
 
   // Preload current + prev + next + look-ahead window
   watchEffect(() => {
@@ -68,17 +68,5 @@ export function usePreloadImages(
       if (idx < all.length)
         preloadSlideImages(all[idx])
     }
-  })
-
-  // Preload all remaining slides after 3s
-  watchEffect((onCleanup) => {
-    const all = slides.value
-    const timeout = setTimeout(() => {
-      if (all?.length) {
-        for (const route of all)
-          preloadSlideImages(route)
-      }
-    }, 3000)
-    onCleanup(() => clearTimeout(timeout))
   })
 }

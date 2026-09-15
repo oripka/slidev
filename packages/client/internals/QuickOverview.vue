@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import type { SlideRoute } from '@slidev/types'
+import type { ClicksContext, SlideRoute } from '@slidev/types'
 import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, ref, watch, watchEffect } from 'vue'
 import { createFixedClicks } from '../composables/useClicks'
+import { useLiveSlidePreviews } from '../composables/useLiveSlidePreviews'
 import { useNav } from '../composables/useNav'
 import { CLICKS_MAX } from '../constants'
-import { pathPrefix } from '../env'
+import { pathPrefix, slideAspect } from '../env'
 import { openContextMenu } from '../logic/contextMenu'
 import { currentOverviewPage, overviewRowCount } from '../logic/overview'
 import { isScreenshotSupported } from '../logic/screenshot'
@@ -19,7 +20,16 @@ import SlideWrapper from './SlideWrapper.vue'
 
 const nav = useNav()
 const { currentSlideNo, go: goSlide, slides } = nav
-const overviewSlideRefs = ref<HTMLElement[]>([])
+const overviewSlideRefs: HTMLElement[] = []
+const overviewElement = ref<HTMLElement | null>(null)
+const hasOpened = ref(false)
+const { register, rendered } = useLiveSlidePreviews(slides, overviewElement, showOverview)
+const clicksContexts = new WeakMap<SlideRoute, ClicksContext>()
+function getClicksContext(route: SlideRoute) {
+  if (!clicksContexts.has(route))
+    clicksContexts.set(route, createFixedClicks(route, CLICKS_MAX))
+  return clicksContexts.get(route)!
+}
 const slideStatusControls = useSlideStatusControls()
 
 function close() {
@@ -38,7 +48,7 @@ function focus(page: number) {
 }
 
 function scrollToOverviewPage(behavior: ScrollBehavior = 'smooth') {
-  const el = overviewSlideRefs.value[currentOverviewPage.value - 1]
+  const el = overviewSlideRefs[currentOverviewPage.value - 1]
   if (el)
     el.scrollIntoView({ behavior, block: 'center', inline: 'center' })
 }
@@ -57,7 +67,7 @@ const cardWidth = computed(() => {
 })
 
 const rowCount = computed(() => {
-  return Math.floor((windowSize.width.value - padding) / (cardWidth.value + gap))
+  return Math.max(1, Math.floor((windowSize.width.value - padding + gap) / (cardWidth.value + gap)))
 })
 
 const keyboardBuffer = ref<string>('')
@@ -136,9 +146,10 @@ watchEffect(() => {
 watch(showOverview, async (show) => {
   if (!show)
     return
+  hasOpened.value = true
   await nextTick()
   scrollToOverviewPage('auto')
-})
+}, { immediate: true })
 
 watch(currentOverviewPage, async () => {
   if (!showOverview.value)
@@ -156,7 +167,9 @@ watch(currentOverviewPage, async () => {
     leave-to-class="opacity-0 scale-102 !backdrop-blur-0px"
   >
     <div
-      v-if="showOverview"
+      v-if="hasOpened"
+      v-show="showOverview"
+      ref="overviewElement"
       class="fixed left-0 right-0 top-0 h-[calc(var(--vh,1vh)*100)] z-modal bg-main !bg-opacity-75 p-16 py-20 overflow-y-auto backdrop-blur-5px select-none"
       @click="close"
     >
@@ -167,11 +180,13 @@ watch(currentOverviewPage, async () => {
         <div
           v-for="(route, idx) of slides"
           :key="route.no"
-          :ref="el => overviewSlideRefs[idx] = el as HTMLElement"
+          :ref="el => { overviewSlideRefs[idx] = el as HTMLElement; register(idx, el as HTMLElement) }"
           class="relative"
+          :style="{ minHeight: `${cardWidth / slideAspect + 2}px` }"
         >
           <div
             class="inline-block border rounded overflow-hidden bg-main hover:border-primary transition"
+            :style="{ width: `${cardWidth + 2}px`, height: `${cardWidth / slideAspect + 2}px` }"
             :class="focus(idx + 1) ? 'border-primary ring-2 ring-primary ring-op35 shadow-lg' : 'border-main'"
             @click="go(route.no)"
             @contextmenu="openSlideStatusMenu($event, route)"
@@ -194,14 +209,14 @@ watch(currentOverviewPage, async () => {
               </span>
             </div>
             <SlideContainer
+              v-if="rendered.has(idx)"
               :key="route.no"
               :no="route.no"
-              :use-snapshot="true"
               :width="cardWidth"
               class="pointer-events-none"
             >
               <SlideWrapper
-                :clicks-context="createFixedClicks(route, CLICKS_MAX)"
+                :clicks-context="getClicksContext(route)"
                 :route="route"
                 render-context="overview"
               />

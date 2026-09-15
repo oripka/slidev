@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { ClicksContext, SlideRoute } from '@slidev/types'
 import { useHead } from '@unhead/vue'
-import { computed, nextTick, onMounted, reactive, ref, shallowRef } from 'vue'
+import { computed, nextTick, onMounted, ref, shallowRef } from 'vue'
 import { useRoute } from 'vue-router'
 import { createFixedClicks } from '../composables/useClicks'
+import { useLiveSlidePreviews } from '../composables/useLiveSlidePreviews'
 import { useNav } from '../composables/useNav'
 import { CLICKS_MAX } from '../constants'
-import { pathPrefix, slidesTitle } from '../env'
+import { pathPrefix, slideAspect, slidesTitle } from '../env'
 import ClicksSlider from '../internals/ClicksSlider.vue'
 import ContextMenu from '../internals/ContextMenu.vue'
 import DrawingPreview from '../internals/DrawingPreview.vue'
@@ -27,8 +28,9 @@ const { openInEditor, slides } = useNav()
 const currentRoute = useRoute()
 const slideStatusControls = useSlideStatusControls()
 
-const blocks: Map<number, HTMLElement> = reactive(new Map())
-const activeBlocks = ref<number[]>([])
+const blocks = new Map<number, HTMLElement>()
+const overviewElement = ref<HTMLElement | null>(null)
+const { register, rendered, visible: activeBlocks } = useLiveSlidePreviews(slides, overviewElement, ref(true))
 const edittingNote = ref<number | null>(null)
 const wordCounts = computed(() => slides.value.map(route => wordCount(route.meta?.slide?.note || '')))
 const totalWords = computed(() => wordCounts.value.reduce((a, b) => a + b, 0))
@@ -79,27 +81,6 @@ function wordCount(str: string) {
   return count
 }
 
-function isElementInViewport(el: HTMLElement) {
-  const rect = el.getBoundingClientRect()
-  const delta = 20
-  return (
-    rect.top >= 0 - delta
-    && rect.left >= 0 - delta
-    && rect.bottom <= (window.innerHeight || document.documentElement.clientHeight) + delta
-    && rect.right <= (window.innerWidth || document.documentElement.clientWidth) + delta
-  )
-}
-
-function checkActiveBlocks() {
-  const active: number[] = []
-  Array.from(blocks.entries())
-    .forEach(([idx, el]) => {
-      if (isElementInViewport(el))
-        active.push(idx)
-    })
-  activeBlocks.value = active
-}
-
 function openSlideInNewTab(path: string) {
   const a = document.createElement('a')
   a.target = '_blank'
@@ -135,7 +116,6 @@ onMounted(() => {
   nextTick(() => {
     if (selectedSlideNo.value)
       scrollToSlide(selectedSlideNo.value - 1, 'auto', 'center')
-    checkActiveBlocks()
   })
 })
 </script>
@@ -154,7 +134,7 @@ onMounted(() => {
             <button
               class="relative transition duration-300 w-8 h-8 rounded hover:bg-active hover:op100"
               :class="[
-                activeBlocks.includes(idx) ? 'op100 text-primary bg-gray:5' : 'op20',
+                activeBlocks.has(idx) ? 'op100 text-primary bg-gray:5' : 'op20',
                 selectedSlideNo === route.no ? 'important:op100 ring-1 ring-primary text-primary' : '',
               ]"
               @click="scrollToSlide(idx)"
@@ -164,7 +144,7 @@ onMounted(() => {
             <div
               v-if="route.meta?.slide?.title"
               class="pointer-events-none select-none absolute left-110% top-50% translate-y--50% ws-nowrap z-label px2 slidev-glass-effect transition duration-400 op0 group-hover:op100"
-              :class="activeBlocks.includes(idx) ? 'text-primary' : 'text-main important-text-op-50'"
+              :class="activeBlocks.has(idx) ? 'text-primary' : 'text-main important-text-op-50'"
             >
               {{ route.meta?.slide?.title }}
             </div>
@@ -191,14 +171,14 @@ onMounted(() => {
       </div>
     </nav>
     <main
+      ref="overviewElement"
       class="flex-1 h-full of-auto"
       :style="`grid-template-columns: repeat(auto-fit,minmax(${cardWidth}px,1fr))`"
-      @scroll="checkActiveBlocks"
     >
       <div
         v-for="(route, idx) of slides"
         :key="route.no"
-        :ref="el => blocks.set(idx, el as any)"
+        :ref="el => { blocks.set(idx, el as HTMLElement); register(idx, el as HTMLElement) }"
         class="relative border-t border-main of-hidden flex gap-4 min-h-50 group"
         :class="[idx === 0 ? 'pt5' : '', selectedSlideNo === route.no ? 'bg-primary:5' : '']"
       >
@@ -228,6 +208,7 @@ onMounted(() => {
         <div class="flex flex-col gap-2 my5" :style="{ width: `${cardWidth}px` }">
           <div
             class="border rounded border-main overflow-hidden bg-main select-none h-max"
+            :style="{ height: `${cardWidth / slideAspect + 2}px` }"
             :class="selectedSlideNo === route.no ? 'important:border-primary ring-2 ring-primary ring-op30' : ''"
             @dblclick="openSlideInNewTab(getSlidePath(route, false))"
             @contextmenu="openSlideStatusMenu($event, route)"
@@ -250,6 +231,7 @@ onMounted(() => {
               </span>
             </div>
             <SlideContainer
+              v-if="rendered.has(idx)"
               :key="route.no"
               :width="cardWidth"
               class="pointer-events-none important:[&_*]:select-none"

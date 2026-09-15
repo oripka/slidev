@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import type { SlideRoute } from '@slidev/types'
 import { GlobalBottom, GlobalTop } from '#slidev/global-layers'
 import { recomputeAllPoppers } from 'floating-vue'
 import { computed, shallowRef, TransitionGroup, watchEffect } from 'vue'
@@ -29,25 +28,19 @@ const {
   printRange,
 } = useNav()
 
-function preloadRoute(route: SlideRoute) {
-  if (route.meta.preload !== false) {
-    route.meta.__preloaded = true
-    route.load()
-  }
-}
-// preload current, prev and next slides
+// Keep only the current slide and its navigable neighbors mounted. Importing a
+// module must not imply retaining a hidden, running component forever.
+const nearbyRoutes = computed(() => [...new Set([
+  prevRoute.value,
+  currentSlideRoute.value,
+  nextRoute.value,
+])].filter(route => route === currentSlideRoute.value || route.meta.preload !== false))
+
 watchEffect(() => {
-  preloadRoute(currentSlideRoute.value)
-  preloadRoute(prevRoute.value)
-  preloadRoute(nextRoute.value)
-})
-// preload all slides after 3s
-watchEffect((onCleanup) => {
-  const routes = slides.value
-  const timeout = setTimeout(() => {
-    routes.forEach(preloadRoute)
-  }, 3000)
-  onCleanup(() => clearTimeout(timeout))
+  if (!isPrintMode.value) {
+    for (const route of nearbyRoutes.value)
+      void route.load()
+  }
 })
 
 // preload images for nearby slides
@@ -61,7 +54,7 @@ if (__SLIDEV_FEATURE_DRAWINGS__ || __SLIDEV_FEATURE_DRAWINGS_PERSIST__)
 
 const loadedRoutes = computed(() => isPrintMode.value
   ? printRange.value.map(no => slides.value[no - 1])
-  : slides.value.filter(r => r.meta?.__preloaded || r === currentSlideRoute.value),
+  : nearbyRoutes.value,
 )
 
 function onAfterLeave() {
