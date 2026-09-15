@@ -12,7 +12,6 @@ import { getSlideTitle } from '../commands/shared'
 import { toAtFS } from '../resolver'
 import { generateCoollabsFontsUrl, generateGoogleFontsUrl } from '../utils'
 
-const RE_TRAILING_SLASH = /\/$/
 const RE_BODY_CONTENT = /<body>([\s\S]*?)<\/body>/i
 
 function escapeHtml(str: string): string {
@@ -26,33 +25,6 @@ function escapeHtml(str: string): string {
 
 function toAttrValue(unsafe: unknown) {
   return JSON.stringify(escapeHtml(String(unsafe)))
-}
-
-function collectPreloadImages(data: Omit<ResolvedSlidevOptions, 'utils'>['data'], base?: string): ResolvableLink[] {
-  const config = data.config
-  if (config.preloadImages === false)
-    return []
-
-  const seen = new Set<string>()
-  const links: ResolvableLink[] = []
-  const basePrefix = base ? base.replace(RE_TRAILING_SLASH, '') : ''
-
-  for (const slide of data.slides) {
-    const images = slide.images || slide.source?.images
-    if (!images?.length)
-      continue
-    for (const url of images) {
-      if (seen.has(url))
-        continue
-      seen.add(url)
-      const href = url.startsWith('http') || url.startsWith('//')
-        ? url
-        : `${basePrefix}${url.startsWith('/') ? url : `/${url}`}`
-      links.push({ rel: 'preload', as: 'image', href })
-    }
-  }
-
-  return links
 }
 
 export default async function setupIndexHtml({ mode, entry, clientRoot, userRoot, roots, data, base }: Omit<ResolvedSlidevOptions, 'utils'>): Promise<string> {
@@ -114,7 +86,7 @@ export default async function setupIndexHtml({ mode, entry, clientRoot, userRoot
         link: [
           data.config.favicon ? { rel: 'icon', href: data.config.favicon } : null,
           ...webFontsLink,
-          ...collectPreloadImages(data, base),
+          // The route-aware client preloader warms only nearby images.
         ].filter(x => x),
         meta: [
           { 'http-equiv': 'Content-Type', 'content': 'text/html; charset=UTF-8' },

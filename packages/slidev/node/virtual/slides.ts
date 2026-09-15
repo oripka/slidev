@@ -1,15 +1,17 @@
 import type { VirtualModuleTemplate } from './types'
 
 export const VIRTUAL_SLIDE_PREFIX = '/@slidev/slides/'
+export const VIRTUAL_SLIDE_METADATA = '/@slidev/metadata'
 
 export const templateSlides: VirtualModuleTemplate = {
   id: '/@slidev/slides',
-  async getContent({ data, utils }) {
+  async getContent({ data, utils, mode }) {
     const layouts = await utils.getLayouts()
     const statements = [
       `import { defineAsyncComponent, shallowRef } from 'vue'`,
       `import SlideError from '${layouts.error}'`,
       `import SlideLoading from '@slidev/client/internals/SlideLoading.vue'`,
+      ...(mode === 'dev' ? [`import { metas } from '${VIRTUAL_SLIDE_METADATA}'`] : []),
       `const componentsCache = new Array(${data.slides.length})`,
       `const getAsyncComponent = (idx, loader) => defineAsyncComponent({`,
       `  loader,`,
@@ -23,14 +25,14 @@ export const templateSlides: VirtualModuleTemplate = {
       .map((_, idx) => {
         const no = idx + 1
         statements.push(
-          `import { meta as f${no} } from '${VIRTUAL_SLIDE_PREFIX}${no}/frontmatter'`,
+          ...(mode === 'dev' ? [] : [`import { meta as f${no} } from '${VIRTUAL_SLIDE_PREFIX}${no}/frontmatter'`]),
           // For some unknown reason, import error won't be caught by the error component. Catch it here.
           `const load${no} = async () => {`,
           `  try { return componentsCache[${idx}] ??= await import('${VIRTUAL_SLIDE_PREFIX}${no}/md') }`,
           `  catch (e) { console.error('slide failed to load', e); return SlideError }`,
           `}`,
         )
-        return `{ no: ${no}, meta: f${no}, load: load${no}, component: getAsyncComponent(${idx}, load${no}) }`
+        return `{ no: ${no}, meta: ${mode === 'dev' ? `metas[${idx}]` : `f${no}`}, load: load${no}, component: getAsyncComponent(${idx}, load${no}) }`
       })
     return [
       ...statements,

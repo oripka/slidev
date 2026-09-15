@@ -42,7 +42,8 @@ const emit = defineEmits<{
 
 const editing = useVModel(props, 'editing', emit, { passive: true })
 
-const { info, update } = useDynamicSlideInfo(toRef(props, 'no'))
+// Display notes from the compact index. Only editing needs the full source API.
+const { info, update } = useDynamicSlideInfo(toRef(props, 'no'), editing)
 
 const note = ref('')
 let timer: any

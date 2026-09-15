@@ -17,7 +17,7 @@ import { templates } from '../virtual'
 import { templateConfigs } from '../virtual/configs'
 import { templateMonacoRunDeps } from '../virtual/monaco-deps'
 import { templateMonacoTypes } from '../virtual/monaco-types'
-import { templateSlides, VIRTUAL_SLIDE_PREFIX } from '../virtual/slides'
+import { templateSlides, VIRTUAL_SLIDE_METADATA, VIRTUAL_SLIDE_PREFIX } from '../virtual/slides'
 import { templateTitleRendererMd } from '../virtual/titles'
 import { regexSlideFacadeId, regexSlideReqPath, regexSlideSourceId } from './common'
 
@@ -186,6 +186,22 @@ export function createSlidesLoader(
     return {
       ...(data.headmatter?.defaults as object || {}),
       ...(data.slides[pageNo]?.frontmatter || {}),
+    }
+  }
+
+  function compactMetadata(slide: SlideInfo, idx: number, defaults = data.headmatter.defaults) {
+    return {
+      ...withRenderedNote(slide),
+      raw: '',
+      content: '',
+      frontmatterRaw: '',
+      source: undefined,
+      importChain: undefined,
+      frontmatter: { ...(defaults as object || {}), ...slide.frontmatter },
+      filepath: slide.source.filepath,
+      start: slide.source.start,
+      id: idx,
+      no: idx + 1,
     }
   }
 
@@ -375,10 +391,12 @@ export function createSlidesLoader(
 
       if (data.slides.length !== newData.slides.length) {
         moduleIds.add(templateSlides.id)
+        moduleIds.add(VIRTUAL_SLIDE_METADATA)
       }
 
       if (!equal(data.headmatter.defaults, newData.headmatter.defaults)) {
         moduleIds.add(templateSlides.id)
+        moduleIds.add(VIRTUAL_SLIDE_METADATA)
         range(data.slides.length).map(i => hmrSlidesIndexes.add(i))
       }
 
@@ -421,6 +439,7 @@ export function createSlidesLoader(
           {
             no: i + 1,
             data: withRenderedNote(newData.slides[i]),
+            metadata: compactMetadata(newData.slides[i], i, newData.headmatter.defaults),
           },
         )
         hmrSlidesIndexes.add(i)
@@ -428,6 +447,12 @@ export function createSlidesLoader(
 
       Object.assign(data, newData)
       Object.assign(utils, createDataUtils(options))
+
+      // Keep future page loads fresh without re-sending the entire index for a
+      // single-slide edit. Existing tabs receive the targeted events above.
+      const metadataModule = ctx.server.moduleGraph.getModuleById(VIRTUAL_SLIDE_METADATA)
+      if (metadataModule)
+        ctx.server.moduleGraph.invalidateModule(metadataModule)
 
       if (hmrSlidesIndexes.size > 0)
         moduleIds.add(templateTitleRendererMd.id)
@@ -481,6 +506,25 @@ export function createSlidesLoader(
     },
 
     async load(id): Promise<LoadResult> {
+      if (id === VIRTUAL_SLIDE_METADATA) {
+        const code = [
+          `import { createSlideMetadata, updateSlideMetadata } from '@slidev/client/logic/slide-metadata.ts'`,
+          `export const seeds = ${JSON.stringify(data.slides.map((slide, idx) => compactMetadata(slide, idx)))}`,
+          'export const metas = seeds.map(createSlideMetadata)',
+          'if (import.meta.hot) {',
+          '  import.meta.hot.on("slidev:update-slide", ({ no, metadata }) => {',
+          '    if (metadata && metas[no - 1]) updateSlideMetadata(metas[no - 1], metadata)',
+          '  })',
+          '  import.meta.hot.on("slidev:update-note", ({ no, note, noteHTML }) => {',
+          '    if (metas[no - 1]) Object.assign(metas[no - 1].slide, { note, noteHTML })',
+          '  })',
+          // Structural edits already replace the route index. Reload the page
+          // to avoid retaining old route objects after renumbering slides.
+          '  import.meta.hot.accept(() => location.reload())',
+          '}',
+        ].join('\n')
+        return { code, map: { mappings: '' } }
+      }
       const template = templates.find(i => i.id === id)
       if (template) {
         return {
@@ -525,6 +569,23 @@ export function createSlidesLoader(
           }
           const fontmatter = getFrontmatter(idx)
 
+          if (mode === 'dev') {
+            return {
+              code: [
+                '// @unocss-include',
+                `import { metas } from '${VIRTUAL_SLIDE_METADATA}'`,
+                `import { updateSlideMetadata } from '@slidev/client/logic/slide-metadata.ts'`,
+                `export const frontmatterData = ${JSON.stringify(fontmatter)}`,
+                `export const meta = metas[${idx}]`,
+                `updateSlideMetadata(meta, ${JSON.stringify({ ...slideBase, frontmatter: fontmatter, filepath: slide.source.filepath, start: slide.source.start, id: idx, no: +no })})`,
+                'export const frontmatter = meta.slide.frontmatter',
+                'export default frontmatter',
+                'if (import.meta.hot) import.meta.hot.accept()',
+              ].join('\n'),
+              map: { mappings: '' },
+            }
+          }
+
           return {
             code: [
               '// @unocss-include',
@@ -554,7 +615,7 @@ export function createSlidesLoader(
               '  slide: {',
               `    ...(${JSON.stringify(slideBase)}),`,
               `    frontmatter,`,
-              `    filepath: ${JSON.stringify(mode === 'dev' ? slide.source.filepath : '')},`,
+              '    filepath: "",',
               `    start: ${JSON.stringify(slide.source.start)},`,
               `    id: ${idx},`,
               `    no: ${no},`,

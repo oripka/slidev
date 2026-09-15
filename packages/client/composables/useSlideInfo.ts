@@ -1,6 +1,5 @@
 import type { SlideInfo, SlidePatch } from '@slidev/types'
-import type { MaybeRef } from '@vueuse/core'
-import type { Ref } from 'vue'
+import type { MaybeRef, Ref } from 'vue'
 import { useFetch } from '@vueuse/core'
 import { computed, ref, unref } from 'vue'
 import { getSlide } from '../logic/slides'
@@ -18,7 +17,7 @@ export function useSlideInfo(no: number): UseSlideInfo {
     }
   }
   const url = `/__slidev/slides/${no}.json`
-  const { data: info, execute } = useFetch(url).json<SlideInfo>().get()
+  const { data: info, execute } = useFetch(url, { immediate: false }).json<SlideInfo>().get()
 
   execute()
 
@@ -55,7 +54,7 @@ export function useSlideInfo(no: number): UseSlideInfo {
 
 const map: Record<number, UseSlideInfo> = {}
 
-export function useDynamicSlideInfo(no: MaybeRef<number>) {
+export function useDynamicSlideInfo(no: MaybeRef<number>, load: MaybeRef<boolean> = true) {
   function get(no: number) {
     return map[no] ??= useSlideInfo(no)
   }
@@ -63,6 +62,8 @@ export function useDynamicSlideInfo(no: MaybeRef<number>) {
   return {
     info: computed({
       get() {
+        if (!unref(load))
+          return (getSlide(unref(no))?.meta.slide ?? null) as SlideInfo | null
         return get(unref(no)).info.value
       },
       set(newInfo) {

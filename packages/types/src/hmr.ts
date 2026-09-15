@@ -5,6 +5,7 @@ declare module 'vite' {
     'slidev:update-slide': {
       no: number
       data: SlideInfo
+      metadata?: Omit<SlideInfo, 'source'>
     }
     'slidev:update-note': {
       no: number
