@@ -92,6 +92,11 @@ function makeOutline(tree: TocItem[]): string {
   }).filter(outline => !!outline).join('\n')
 }
 
+function isSlideSkippedInPrint(slide: SlideInfo | undefined) {
+  const frontmatter = slide?.frontmatter ?? {}
+  return Boolean(frontmatter.skip || frontmatter.hideprint || frontmatter.hidePrint)
+}
+
 export interface ExportNotesOptions {
   port?: number
   base?: string
@@ -208,6 +213,7 @@ export async function exportSlides({
   handoutOptions,
 }: ExportOptions) {
   const pages: number[] = parseRangeString(total, range)
+    .filter(no => !isSlideSkippedInPrint(slides[no - 1]))
 
   const { chromium } = await importPlaywright()
   const browser = await chromium.launch({
@@ -725,7 +731,7 @@ export async function exportSlides({
     const outlinePdf = outlinePdfFactory(pdfLib)
     const slideIndexes = await getSlidesIndex()
 
-    const tocTree = slides.filter(slide => slide.title)
+    const tocTree = slides.filter(slide => slide.title && !isSlideSkippedInPrint(slide))
       .reduce((acc: TocItem[], slide) => {
         addToTree(acc, slide, slideIndexes)
         return acc

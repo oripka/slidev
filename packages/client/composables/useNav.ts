@@ -10,6 +10,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { CLICKS_MAX } from '../constants'
 import { configs } from '../env'
 import { useRouteQuery } from '../logic/route'
+import { getNavigableSlides, getNextNavigableSlide, getPrevNavigableSlide, getPrintableSlideRange } from '../logic/slide-status'
 import { getSlide, getSlidePath } from '../logic/slides'
 import { getCurrentTransition } from '../logic/transition'
 import { hmrSkipTransition } from '../state'
@@ -109,10 +110,11 @@ export function useNavBase(
   const clicks = computed(() => clicksContext.value.current)
   const clicksStart = computed(() => clicksContext.value.clicksStart)
   const clicksTotal = computed(() => clicksContext.value.total)
-  const nextRoute = computed(() => slides.value[Math.min(slides.value.length, currentSlideNo.value + 1) - 1])
-  const prevRoute = computed(() => slides.value[Math.max(1, currentSlideNo.value - 1) - 1])
-  const hasNext = computed(() => currentSlideNo.value < slides.value.length || clicks.value < clicksTotal.value)
-  const hasPrev = computed(() => currentSlideNo.value > 1 || clicks.value > 0)
+  const navigableSlides = computed(() => getNavigableSlides(slides.value))
+  const nextRoute = computed(() => getNextNavigableSlide(slides.value, currentSlideNo.value) ?? currentSlideRoute.value)
+  const prevRoute = computed(() => getPrevNavigableSlide(slides.value, currentSlideNo.value) ?? currentSlideRoute.value)
+  const hasNext = computed(() => nextRoute.value !== currentSlideRoute.value || clicks.value < clicksTotal.value)
+  const hasPrev = computed(() => prevRoute.value !== currentSlideRoute.value || clicks.value > 0)
 
   const currentTransition = computed(() => isPrint.value ? undefined : getCurrentTransition(navDirection.value, currentSlideRoute.value, prevRoute.value))
 
@@ -157,9 +159,10 @@ export function useNavBase(
 
   async function nextSlide(lastClicks = false) {
     clicksDirection.value = 1
-    if (currentSlideNo.value < slides.value.length) {
+    const target = getNextNavigableSlide(slides.value, currentSlideNo.value)
+    if (target) {
       await go(
-        currentSlideNo.value + 1,
+        target.no,
         lastClicks && !isPrint.value ? CLICKS_MAX : undefined,
       )
     }
@@ -167,20 +170,21 @@ export function useNavBase(
 
   async function prevSlide(lastClicks = false) {
     clicksDirection.value = -1
-    if (currentSlideNo.value > 1) {
+    const target = getPrevNavigableSlide(slides.value, currentSlideNo.value)
+    if (target) {
       await go(
-        currentSlideNo.value - 1,
+        target.no,
         lastClicks && !isPrint.value ? CLICKS_MAX : undefined,
       )
     }
   }
 
   function goFirst() {
-    return go(1)
+    return go(navigableSlides.value[0]?.no ?? 1)
   }
 
   function goLast() {
-    return go(total.value)
+    return go(navigableSlides.value.at(-1)?.no ?? total.value)
   }
 
   async function go(no: number | string, clicks: number = 0, force = false) {
@@ -290,7 +294,16 @@ const useNavState = createSharedComposable((): SlidevContextNavState => {
   const hasPrimarySlide = computed(() => !!currentRoute.params.no)
   const currentSlideNo = computed(() => hasPrimarySlide.value ? getSlide(currentRoute.params.no as string)?.no ?? 1 : 1)
   const currentSlideRoute = computed(() => slides.value[currentSlideNo.value - 1])
-  const printRange = ref(parseRangeString(slides.value.length, currentRoute?.query?.range as string | undefined))
+  const routePrintRange = computed(() => getPrintableSlideRange(
+    slides.value,
+    parseRangeString(slides.value.length, currentRoute?.query?.range as string | undefined),
+  ))
+  const printRange = ref<number[]>([])
+
+  watch(routePrintRange, (range) => {
+    if (currentRoute.name !== 'export')
+      printRange.value = range
+  }, { immediate: true })
 
   const queryClicksRaw = useRouteQuery<string>('clicks', '0')
 

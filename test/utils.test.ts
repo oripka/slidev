@@ -1,9 +1,10 @@
-import type { ResolvedFontOptions, SlideInfo } from '@slidev/types'
+import type { ResolvedFontOptions, SlideInfo, SlideRoute } from '@slidev/types'
 import { relative, resolve } from 'node:path'
 import { slash } from '@antfu/utils'
 import MarkdownExit from 'markdown-exit'
 import { describe, expect, it } from 'vitest'
 import YAML from 'yaml'
+import { getNavigableSlides, getNextNavigableSlide, getPrevNavigableSlide, getPrintableSlideRange, getSlidePrintHiddenPatch, getSlideSkipPatch } from '../packages/client/logic/slide-status'
 import { parseAspectRatio, parseRangeString } from '../packages/parser/src'
 import { getRoots } from '../packages/slidev/node/resolver'
 import { generateCoollabsFontsUrl, generateGoogleFontsUrl, stringifyMarkdownTokens, updateFrontmatterPatch } from '../packages/slidev/node/utils'
@@ -17,6 +18,48 @@ describe('utils', () => {
     expect(parseRangeString(10, '1,2-3,5')).toEqual([1, 2, 3, 5])
     expect(parseRangeString(10, '1;2-3;5')).toEqual([1, 2, 3, 5])
     expect(parseRangeString(10, '6-')).toEqual([6, 7, 8, 9, 10])
+  })
+
+  it('slide status helpers', () => {
+    const route = (no: number, frontmatter: Record<string, unknown> = {}) => ({
+      no,
+      meta: {
+        slide: {
+          frontmatter,
+        },
+      },
+    }) as unknown as SlideRoute
+    const routes = [
+      route(1),
+      route(2, { skip: true }),
+      route(3, { hideprint: true }),
+      route(4, { hidePrint: true }),
+      route(5),
+    ]
+
+    expect(getNavigableSlides(routes).map(route => route.no)).toEqual([1, 3, 4, 5])
+    expect(getNextNavigableSlide(routes, 1)?.no).toBe(3)
+    expect(getPrevNavigableSlide(routes, 5)?.no).toBe(4)
+    expect(getPrintableSlideRange(routes, [1, 2, 3, 4, 5])).toEqual([1, 5])
+
+    expect(getNavigableSlides([
+      route(1, { skip: null }),
+      route(2, { skip: false }),
+    ]).map(route => route.no)).toEqual([1, 2])
+    expect(getPrintableSlideRange([
+      route(1, { hideprint: null, hidePrint: null }),
+      route(2, { hideprint: false, hidePrint: false }),
+    ], [1, 2])).toEqual([1, 2])
+  })
+
+  it('slide status patches', () => {
+    expect(getSlideSkipPatch(true)).toEqual({ skip: true })
+    expect(getSlideSkipPatch(false)).toEqual({ skip: null })
+    expect(getSlidePrintHiddenPatch(true)).toEqual({ hideprint: true })
+    expect(getSlidePrintHiddenPatch(false)).toEqual({
+      hidePrint: null,
+      hideprint: null,
+    })
   })
 
   it('aspect-ratio', () => {

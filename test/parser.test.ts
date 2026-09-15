@@ -83,6 +83,40 @@ f
       .toEqual({ })
   })
 
+  it('load keeps skipped slides but removes hidden and disabled slides', async () => {
+    const filepath = slash(resolve(userRoot, 'skip-hidden.md'))
+    const data = await load(userRoot, filepath, {
+      [filepath]: `
+# visible
+
+---
+hide: true
+---
+# hidden
+
+---
+skip: true
+---
+# skipped
+
+---
+disabled: true
+---
+# disabled
+
+---
+hideprint: true
+---
+# print hidden
+`,
+    })
+
+    expect(data.slides.map(slide => slide.content.trim()))
+      .toEqual(['# visible', '# skipped', '# print hidden'])
+    expect(data.slides[1].frontmatter.skip).toBe(true)
+    expect(data.slides[2].frontmatter.hideprint).toBe(true)
+  })
+
   it('parse section matter', async () => {
     const data = await parse(`
 a

@@ -5,6 +5,7 @@ import { computed } from 'vue'
 import { useNav } from '../../composables/useNav'
 import { configs } from '../../env'
 import NoteDisplay from '../../internals/NoteDisplay.vue'
+import { isSlidePrintable } from '../../logic/slide-status'
 
 const { slides, total } = useNav()
 
@@ -31,8 +32,12 @@ useHead({
 })
 
 const slidesWithNote = computed(() => slides.value
-  .map(route => route.meta?.slide)
-  .filter(slide => slide !== undefined && slide.noteHTML !== ''))
+  .filter(route => isSlidePrintable(route) && route.meta?.slide?.noteHTML !== '')
+  .map(route => ({
+    no: route.no,
+    title: route.meta.slide.title,
+    noteHTML: route.meta.slide.noteHTML,
+  })))
 </script>
 
 <template>
@@ -52,14 +57,14 @@ const slidesWithNote = computed(() => slides.value
           <h2 class="text-lg">
             <div class="font-bold flex gap-2">
               <div class="opacity-50">
-                {{ slide?.no }}/{{ total }}
+                {{ slide.no }}/{{ total }}
               </div>
-              {{ slide?.title }}
+              {{ slide.title }}
               <div class="flex-auto" />
             </div>
           </h2>
           <NoteDisplay
-            :note-html="slide!.noteHTML"
+            :note-html="slide.noteHTML!"
             class="max-w-full"
           />
         </div>

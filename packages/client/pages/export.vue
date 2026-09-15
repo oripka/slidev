@@ -17,10 +17,11 @@ import FormItem from '../internals/FormItem.vue'
 import PrintSlide from '../internals/PrintSlide.vue'
 import SegmentControl from '../internals/SegmentControl.vue'
 import { isScreenshotSupported, startScreenshotSession } from '../logic/screenshot'
+import { getPrintableSlideRange, isSlidePrintable } from '../logic/slide-status'
 import { captureDelay, skipExportPdfTip } from '../state'
 import Play from './play.vue'
 
-const { slides, isPrintWithClicks, hasNext, go, next, currentSlideNo, clicks, printRange } = useNav()
+const { slides, isPrintWithClicks, hasNext, goFirst, next, currentSlideNo, clicks, printRange } = useNav()
 const router = useRouter()
 const { isColorSchemaConfigured, isDark } = useDarkMode()
 const { width: containerWidth } = useElementSize(useTemplateRef('export-container'))
@@ -28,6 +29,7 @@ const { height: contentHeight } = useElementSize(useTemplateRef('export-content'
 const scale = computed(() => containerWidth.value / slideWidth.value)
 const contentMarginBottom = computed(() => `${contentHeight.value * (scale.value - 1)}px`)
 const rangesRaw = ref('')
+const printableSlides = computed(() => slides.value.map(route => isSlidePrintable(route)).join(','))
 const initialWait = ref(1000)
 type ScreenshotResult = { slideIndex: number, clickIndex: number, dataUrl: string }[]
 const screenshotSession = ref<ScreenshotSession | null>(null)
@@ -67,7 +69,7 @@ async function capturePngs() {
     screenshotSession.value = await startScreenshotSession(slideWidth.value * scale, slideHeight.value * scale)
     const result: ScreenshotResult = []
 
-    go(1, 0, true)
+    await goFirst()
 
     await sleep(initialWait.value + captureDelay.value)
     while (true) {
@@ -193,8 +195,11 @@ watch(
 )
 
 watchDebounced(
-  [slides, rangesRaw],
-  () => printRange.value = parseRangeString(slides.value.length, rangesRaw.value),
+  [slides, rangesRaw, printableSlides],
+  () => printRange.value = getPrintableSlideRange(
+    slides.value,
+    parseRangeString(slides.value.length, rangesRaw.value),
+  ),
   { debounce: 300 },
 )
 

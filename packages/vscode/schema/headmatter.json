@@ -63,6 +63,21 @@
           "description": "Same as `hide`, completely hide and disable the slide",
           "markdownDescription": "Same as `hide`, completely hide and disable the slide"
         },
+        "skip": {
+          "type": "boolean",
+          "description": "Skip the slide during presentation navigation and print/export, while keeping it visible in overview",
+          "markdownDescription": "Skip the slide during presentation navigation and print/export, while keeping it visible in overview"
+        },
+        "hideprint": {
+          "type": "boolean",
+          "description": "Hide the slide from print/export, while keeping it visible during presentation",
+          "markdownDescription": "Hide the slide from print/export, while keeping it visible during presentation"
+        },
+        "hidePrint": {
+          "type": "boolean",
+          "description": "Same as `hideprint`, hide the slide from print/export",
+          "markdownDescription": "Same as `hideprint`, hide the slide from print/export"
+        },
         "hideInToc": {
           "type": "boolean",
           "description": "Hide the slide for the `<Toc>` components\n\nSee https://sli.dev/builtin/components#toc",
@@ -1116,6 +1131,21 @@
           "type": "boolean",
           "description": "Same as `hide`, completely hide and disable the slide",
           "markdownDescription": "Same as `hide`, completely hide and disable the slide"
+        },
+        "skip": {
+          "type": "boolean",
+          "description": "Skip the slide during presentation navigation and print/export, while keeping it visible in overview",
+          "markdownDescription": "Skip the slide during presentation navigation and print/export, while keeping it visible in overview"
+        },
+        "hideprint": {
+          "type": "boolean",
+          "description": "Hide the slide from print/export, while keeping it visible during presentation",
+          "markdownDescription": "Hide the slide from print/export, while keeping it visible during presentation"
+        },
+        "hidePrint": {
+          "type": "boolean",
+          "description": "Same as `hideprint`, hide the slide from print/export",
+          "markdownDescription": "Same as `hideprint`, hide the slide from print/export"
         },
         "hideInToc": {
           "type": "boolean",

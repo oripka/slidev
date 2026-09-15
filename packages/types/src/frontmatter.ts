@@ -375,6 +375,18 @@ export interface Frontmatter extends TransitionOptions {
    */
   disabled?: boolean
   /**
+   * Skip the slide during presentation navigation and print/export, while keeping it visible in overview
+   */
+  skip?: boolean
+  /**
+   * Hide the slide from print/export, while keeping it visible during presentation
+   */
+  hideprint?: boolean
+  /**
+   * Same as `hideprint`, hide the slide from print/export
+   */
+  hidePrint?: boolean
+  /**
    * Hide the slide for the `<Toc>` components
    *
    * See https://sli.dev/builtin/components#toc
