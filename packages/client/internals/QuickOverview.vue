@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import type { SlideRoute } from '@slidev/types'
 import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, ref, watch, watchEffect } from 'vue'
 import { createFixedClicks } from '../composables/useClicks'
 import { useNav } from '../composables/useNav'
 import { CLICKS_MAX } from '../constants'
 import { pathPrefix } from '../env'
+import { openContextMenu } from '../logic/contextMenu'
 import { currentOverviewPage, overviewRowCount } from '../logic/overview'
 import { isScreenshotSupported } from '../logic/screenshot'
+import { isSlidePrintHidden, isSlideSkipped, useSlideStatusControls } from '../logic/slide-status'
 import { snapshotManager } from '../logic/snapshot'
 import { breakpoints, showOverview, windowSize } from '../state'
 import DrawingPreview from './DrawingPreview.vue'
@@ -17,6 +20,7 @@ import SlideWrapper from './SlideWrapper.vue'
 const nav = useNav()
 const { currentSlideNo, go: goSlide, slides } = nav
 const overviewSlideRefs = ref<HTMLElement[]>([])
+const slideStatusControls = useSlideStatusControls()
 
 function close() {
   showOverview.value = false
@@ -67,6 +71,15 @@ async function captureSlidesOverview() {
   showOverview.value = false
   await snapshotManager.startCapturing(nav)
   showOverview.value = true
+}
+
+function openSlideStatusMenu(ev: MouseEvent, route: SlideRoute) {
+  const items = computed(() => slideStatusControls.getContextMenuItems(route))
+  if (!items.value.length)
+    return
+  openContextMenu(ev.pageX, ev.pageY, items)
+  ev.preventDefault()
+  ev.stopPropagation()
 }
 
 useEventListener('keypress', (e) => {
@@ -161,7 +174,25 @@ watch(currentOverviewPage, async () => {
             class="inline-block border rounded overflow-hidden bg-main hover:border-primary transition"
             :class="focus(idx + 1) ? 'border-primary ring-2 ring-primary ring-op35 shadow-lg' : 'border-main'"
             @click="go(route.no)"
+            @contextmenu="openSlideStatusMenu($event, route)"
           >
+            <div
+              v-if="isSlideSkipped(route) || isSlidePrintHidden(route)"
+              class="absolute left-2 top-2 z-1 flex gap-1 text-[10px] font-bold uppercase tracking-wide pointer-events-none"
+            >
+              <span
+                v-if="isSlideSkipped(route)"
+                class="rounded bg-amber-500 text-black px-1.5 py-0.5 dark:bg-amber-400 dark:text-black"
+              >
+                Skip
+              </span>
+              <span
+                v-if="isSlidePrintHidden(route)"
+                class="rounded bg-sky-600 text-white px-1.5 py-0.5 dark:bg-sky-400 dark:text-black"
+              >
+                No PDF
+              </span>
+            </div>
             <SlideContainer
               :key="route.no"
               :no="route.no"

@@ -11,11 +11,11 @@ export const currentContextMenu = shallowRef<null | {
   items: ComputedRef<ContextMenuItem[]>
 }>(null)
 
-export function openContextMenu(x: number, y: number) {
+export function openContextMenu(x: number, y: number, items: ComputedRef<ContextMenuItem[]> = setupContextMenu()) {
   currentContextMenu.value = {
     x,
     y,
-    items: setupContextMenu(),
+    items,
   }
 }
 

@@ -6,8 +6,9 @@ import FormCheckbox from './FormCheckbox.vue'
 import FormItem from './FormItem.vue'
 import FormSlider from './FormSlider.vue'
 import SegmentControl from './SegmentControl.vue'
+import SlideStatusControls from './SlideStatusControls.vue'
 
-const { isPresenter } = useNav()
+const { currentSlideRoute, isPresenter } = useNav()
 const { isSupported } = useWakeLock()
 </script>
 
@@ -110,5 +111,6 @@ const { isSupported } = useWakeLock()
     >
       <FormCheckbox v-model="hideCursorIdle" />
     </FormItem>
+    <SlideStatusControls :route="currentSlideRoute" />
   </div>
 </template>

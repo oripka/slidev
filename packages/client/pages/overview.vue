@@ -8,12 +8,15 @@ import { useNav } from '../composables/useNav'
 import { CLICKS_MAX } from '../constants'
 import { pathPrefix, slidesTitle } from '../env'
 import ClicksSlider from '../internals/ClicksSlider.vue'
+import ContextMenu from '../internals/ContextMenu.vue'
 import DrawingPreview from '../internals/DrawingPreview.vue'
 import IconButton from '../internals/IconButton.vue'
 import NoteEditable from '../internals/NoteEditable.vue'
 import SlideContainer from '../internals/SlideContainer.vue'
 import SlideWrapper from '../internals/SlideWrapper.vue'
+import { openContextMenu } from '../logic/contextMenu'
 import { isColorSchemaConfigured, isDark, toggleDark } from '../logic/dark'
+import { isSlidePrintHidden, isSlideSkipped, useSlideStatusControls } from '../logic/slide-status'
 import { getSlidePath } from '../logic/slides'
 
 const cardWidth = 450
@@ -22,6 +25,7 @@ useHead({ title: `Overview - ${slidesTitle}` })
 
 const { openInEditor, slides } = useNav()
 const currentRoute = useRoute()
+const slideStatusControls = useSlideStatusControls()
 
 const blocks: Map<number, HTMLElement> = reactive(new Map())
 const activeBlocks = ref<number[]>([])
@@ -116,6 +120,15 @@ function onMarkerClick(e: MouseEvent, clicks: number, route: SlideRoute) {
   else
     ctx.current = clicks
   e.preventDefault()
+}
+
+function openSlideStatusMenu(ev: MouseEvent, route: SlideRoute) {
+  const items = computed(() => slideStatusControls.getContextMenuItems(route))
+  if (!items.value.length)
+    return
+  openContextMenu(ev.pageX, ev.pageY, items)
+  ev.preventDefault()
+  ev.stopPropagation()
 }
 
 onMounted(() => {
@@ -217,7 +230,25 @@ onMounted(() => {
             class="border rounded border-main overflow-hidden bg-main select-none h-max"
             :class="selectedSlideNo === route.no ? 'important:border-primary ring-2 ring-primary ring-op30' : ''"
             @dblclick="openSlideInNewTab(getSlidePath(route, false))"
+            @contextmenu="openSlideStatusMenu($event, route)"
           >
+            <div
+              v-if="isSlideSkipped(route) || isSlidePrintHidden(route)"
+              class="absolute left-18 top-7 z-1 flex gap-1 text-[10px] font-bold uppercase tracking-wide pointer-events-none"
+            >
+              <span
+                v-if="isSlideSkipped(route)"
+                class="rounded bg-amber-500 text-black px-1.5 py-0.5 dark:bg-amber-400 dark:text-black"
+              >
+                Skip
+              </span>
+              <span
+                v-if="isSlidePrintHidden(route)"
+                class="rounded bg-sky-600 text-white px-1.5 py-0.5 dark:bg-sky-400 dark:text-black"
+              >
+                No PDF
+              </span>
+            </div>
             <SlideContainer
               :key="route.no"
               :width="cardWidth"
@@ -276,5 +307,6 @@ onMounted(() => {
         {{ totalWords }} words
       </div>
     </div>
+    <ContextMenu />
   </div>
 </template>

@@ -37,7 +37,7 @@ export default defineConfig({
     'z-menu': 'z-20',
     'z-label': 'z-40',
     'z-nav': 'z-50',
-    'z-context-menu': 'z-60',
+    'z-context-menu': 'z-80',
     'z-modal': 'z-70',
     'z-focus-indicator': 'z-200',
 

@@ -73,7 +73,7 @@ const top = computed(() => {
           class="p-2 w-[40px] h-[40px] inline-block text-center cursor-pointer rounded flex"
           :class="item.disabled ? `op40` : `hover:bg-active`"
           :title="(item.label as string)"
-          @click="item.action"
+          @click="!item.disabled && item.action()"
         >
           <div v-if="typeof item.icon === 'string'" :class="item.icon" class="text-1.2em ma" />
           <component :is="item.icon" v-else />
@@ -82,7 +82,7 @@ const top = computed(() => {
           v-else
           class="w-full grid grid-cols-[35px_1fr] p-2 pl-0 cursor-pointer rounded"
           :class="item.disabled ? `op40` : `hover:bg-active`"
-          @click="item.action"
+          @click="!item.disabled && item.action()"
         >
           <div class="mx-auto flex">
             <div v-if="typeof item.icon === 'string'" :class="item.icon" class="text-1.2em ma" />
