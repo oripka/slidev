@@ -21,6 +21,7 @@ In Play mode, move your mouse to the bottom left corner of the page, you can see
 | <kbd>up</kbd>                       | -                                                                                     | Previous slide                                                  |
 | <kbd>down</kbd>                     | -                                                                                     | Next slide                                                      |
 | <kbd>o</kbd>                        | <carbon-apps class="inline-icon-btn"/>                                                | Toggle [Quick Overview](#quick-overview)                        |
+| <kbd>m</kbd>                        | <carbon-tree-view-alt class="inline-icon-btn"/>                                       | Toggle [Module Overview](#module-overview)                      |
 | <kbd>d</kbd>                        | <carbon-sun class="inline-icon-btn"/> <carbon-moon class="inline-icon-btn"/>          | Toggle dark mode                                                |
 | -                                   | <carbon-user-avatar class="inline-icon-btn"/>                                         | Toggle [Camera View](../features/recording#camera-view)         |
 | -                                   | <carbon-video class="inline-icon-btn"/>                                               | Start <LinkInline link="features/recording" />                  |
@@ -39,6 +40,23 @@ In Play mode, move your mouse to the bottom left corner of the page, you can see
 By pressing <kbd>o</kbd> or clicking the <carbon-apps class="inline-icon-btn"/> button in the navigation bar, you can have an overview of your slides so you can jump between them easily.
 
 ![](/screenshots/slides-overview.png)
+
+## Module Overview {#module-overview}
+
+For long decks built from several files, press <kbd>m</kbd> or click the <carbon-tree-view-alt class="inline-icon-btn"/> button in the navigation bar to open the module overview. It lists your modules on the left (with slide ranges and your progress in the current module) and the slides of the selected module on the right, with section and cover slides as sub-headings.
+
+Slides are grouped into modules by the `module` frontmatter key (or `modulename`, with an optional `modulenum`). Since frontmatter set on a `src:` import applies to all imported slides, one line per imported file is enough:
+
+```md
+---
+src: ./chapters/capture.md
+module: Capture
+---
+```
+
+Without these keys, every imported markdown file becomes its own module.
+
+Use <kbd>↑</kbd>/<kbd>↓</kbd> to select, <kbd>→</kbd>/<kbd>←</kbd> to switch between modules and slides, <kbd>1</kbd>–<kbd>9</kbd> to pick a module, <kbd>Enter</kbd> to jump and <kbd>Esc</kbd> to close.
 
 ## Presenter Mode {#presenter-mode}
 

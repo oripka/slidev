@@ -33,6 +33,7 @@ export interface NavOperations {
   downloadPDF: () => Promise<void>
   toggleDark: () => void
   toggleOverview: () => void
+  toggleModuleOverview: () => void
   toggleDrawing: () => void
   escapeOverview: () => void
   showGotoDialog: () => void

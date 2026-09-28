@@ -4,14 +4,14 @@ import { and, not, or } from '@vueuse/math'
 import { useDrawings } from '../composables/useDrawings'
 import { useNav } from '../composables/useNav'
 import { toggleDark } from '../logic/dark'
-import { activeDragElement, magicKeys, showGotoDialog, showOverview, toggleOverview } from '../state'
+import { activeDragElement, magicKeys, showGotoDialog, showModuleOverview, showOverview, toggleModuleOverview, toggleOverview } from '../state'
 import { downloadPDF } from '../utils'
 import { currentOverviewPage, downOverviewPage, nextOverviewPage, prevOverviewPage, upOverviewPage } from './../logic/overview'
 
 export default function setupShortcuts() {
   const { go, goFirst, goLast, next, nextSlide, prev, prevSlide } = useNav()
   const { drawingEnabled } = useDrawings()
-  const { escape, space, shift, left, right, up, down, enter, d, g, o, '`': backtick } = magicKeys
+  const { escape, space, shift, left, right, up, down, enter, d, g, m, o, '`': backtick } = magicKeys
 
   const context: NavOperations = {
     next,
@@ -24,12 +24,13 @@ export default function setupShortcuts() {
     downloadPDF,
     toggleDark,
     toggleOverview,
+    toggleModuleOverview,
     toggleDrawing: () => drawingEnabled.value = !drawingEnabled.value,
     escapeOverview: () => showOverview.value = false,
     showGotoDialog: () => showGotoDialog.value = !showGotoDialog.value,
   }
 
-  const navViaArrowKeys = and(not(showOverview), not(activeDragElement))
+  const navViaArrowKeys = and(not(showOverview), not(showModuleOverview), not(activeDragElement))
 
   let shortcuts: ShortcutOptions[] = [
     { name: 'next_space', key: and(space, not(shift)), fn: next, autoRepeat: true },
@@ -45,6 +46,7 @@ export default function setupShortcuts() {
     { name: 'toggle_dark', key: and(d, not(drawingEnabled)), fn: toggleDark },
     { name: 'toggle_overview', key: and(or(o, backtick), not(drawingEnabled)), fn: toggleOverview },
     { name: 'hide_overview', key: and(escape, not(drawingEnabled)), fn: () => showOverview.value = false },
+    { name: 'toggle_module_overview', key: and(m, not(drawingEnabled)), fn: toggleModuleOverview },
     { name: 'goto', key: and(g, not(drawingEnabled)), fn: () => showGotoDialog.value = !showGotoDialog.value },
     { name: 'next_overview', key: and(right, showOverview), fn: nextOverviewPage },
     { name: 'prev_overview', key: and(left, showOverview), fn: prevOverviewPage },

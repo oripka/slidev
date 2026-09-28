@@ -14,6 +14,7 @@ import CurrentProgressBar from '../internals/CurrentProgressBar.vue'
 import DrawingControls from '../internals/DrawingControls.vue'
 import Goto from '../internals/Goto.vue'
 import IconButton from '../internals/IconButton.vue'
+import ModuleOverview from '../internals/ModuleOverview.vue'
 import NavControls from '../internals/NavControls.vue'
 import NoteEditable from '../internals/NoteEditable.vue'
 import NoteStatic from '../internals/NoteStatic.vue'
@@ -429,6 +430,7 @@ onMounted(() => {
   </div>
   <Goto />
   <QuickOverview />
+  <ModuleOverview />
   <ContextMenu />
 </template>
 

@@ -5,7 +5,7 @@ import { useDrawings } from '../composables/useDrawings'
 import { useNav } from '../composables/useNav'
 import { configs } from '../env'
 import { isColorSchemaConfigured, isDark, toggleDark } from '../logic/dark'
-import { activeElement, breakpoints, fullscreen, hasViewerCssFilter, presenterLayout, showEditor, showInfoDialog, showPresenterCursor, toggleOverview, togglePresenterLayout } from '../state'
+import { activeElement, breakpoints, fullscreen, hasViewerCssFilter, presenterLayout, showEditor, showInfoDialog, showPresenterCursor, toggleModuleOverview, toggleOverview, togglePresenterLayout } from '../state'
 import { downloadPDF } from '../utils'
 import IconButton from './IconButton.vue'
 import MenuButton from './MenuButton.vue'
@@ -75,6 +75,9 @@ if (__SLIDEV_FEATURE_RECORD__)
       </IconButton>
       <IconButton v-if="!isEmbedded" title="Show slide overview" @click="toggleOverview()">
         <div class="i-carbon:apps" />
+      </IconButton>
+      <IconButton v-if="!isEmbedded" title="Show module overview" @click="toggleModuleOverview()">
+        <div class="i-carbon:tree-view-alt" />
       </IconButton>
       <IconButton
         v-if="!isColorSchemaConfigured"

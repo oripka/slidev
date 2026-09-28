@@ -6,6 +6,7 @@ import { showInfoDialog, showRecordingDialog } from '../state'
 import ContextMenu from './ContextMenu.vue'
 import Goto from './Goto.vue'
 import InfoDialog from './InfoDialog.vue'
+import ModuleOverview from './ModuleOverview.vue'
 import QuickOverview from './QuickOverview.vue'
 
 const { isEmbedded } = useNav()
@@ -25,6 +26,7 @@ if (__SLIDEV_FEATURE_RECORD__) {
 <template>
   <DrawingControls v-if="DrawingControls" />
   <QuickOverview />
+  <ModuleOverview />
   <Goto />
   <WebCamera v-if="WebCamera" />
   <RecordingDialog v-if="RecordingDialog" v-model="showRecordingDialog" />
