@@ -3,7 +3,7 @@ import TitleRenderer from '#slidev/title-renderer'
 import { useEventListener } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useNav } from '../composables/useNav'
-import { getSlideModules, isChapterSlide } from '../logic/modules'
+import { fallbackName, getSlideModules, isChapterSlide, renderableTitle } from '../logic/modules'
 import { showModuleOverview } from '../state'
 
 const RE_MODULE_DIGIT = /^[1-9]$/
@@ -131,29 +131,27 @@ useEventListener('keydown', (e: KeyboardEvent) => {
     <div
       v-if="showModuleOverview"
       id="slidev-module-overview"
-      class="fixed inset-0 z-modal flex items-center justify-center p-6 bg-black/40 backdrop-blur-2"
+      class="fixed inset-0 z-modal flex items-center justify-center bg-black/45 backdrop-blur-3"
       @click.self="close"
     >
-      <div
-        class="slidev-module-overview bg-main text-main shadow-xl border border-main rounded-lg w-full max-w-240 h-full max-h-160 grid grid-rows-[max-content_1fr_max-content] overflow-hidden"
-      >
-        <header class="flex items-center gap-3 px-5 py-3 border-b border-main">
-          <div class="i-carbon:tree-view-alt text-lg op70" />
-          <div class="font-semibold">
+      <div class="mo-panel bg-main text-main">
+        <header class="mo-head">
+          <div class="i-carbon:tree-view-alt mo-head-icon" />
+          <div class="mo-head-title">
             Modules
           </div>
-          <div class="text-sm op50">
+          <div class="mo-head-meta">
             {{ modules.length }} modules · {{ slides.length }} slides
           </div>
           <div class="flex-auto" />
-          <button class="slidev-icon-btn" title="Close" @click="close">
+          <button class="slidev-icon-btn" title="Close (Esc)" @click="close">
             <div class="i-carbon:close" />
           </button>
         </header>
 
-        <div class="grid grid-cols-[minmax(0,5fr)_minmax(0,6fr)] min-h-0">
+        <div class="mo-body">
           <!-- Modules -->
-          <ol class="overflow-y-auto border-r border-main p-2 m-0 list-none">
+          <ol class="mo-scroll mo-modules">
             <li
               v-for="(m, i) in modules"
               :key="`${m.start}-${m.name}`"
@@ -167,11 +165,12 @@ useEventListener('keydown', (e: KeyboardEvent) => {
               @click="selectModule(i, true)"
               @dblclick="go(m.start)"
             >
-              <span class="mod-num">{{ m.num ?? i + 1 }}</span>
+              <span class="mod-num">{{ String(i + 1).padStart(2, '0') }}</span>
               <span class="mod-body">
-                <span class="mod-name">{{ m.name }}</span>
+                <TitleRenderer v-if="m.titleNo" class="mod-name" :no="m.titleNo" />
+                <span v-else class="mod-name">{{ m.name }}</span>
                 <span class="mod-meta">
-                  {{ m.start === m.end ? m.start : `${m.start}–${m.end}` }}
+                  {{ m.start === m.end ? `${m.start}` : `${m.start}–${m.end}` }}
                   · {{ m.slides.length }} {{ m.slides.length === 1 ? 'slide' : 'slides' }}
                 </span>
                 <span v-if="i === currentModuleIndex" class="mod-progress"><i :style="{ width: `${progress(i) * 100}%` }" /></span>
@@ -183,10 +182,15 @@ useEventListener('keydown', (e: KeyboardEvent) => {
           </ol>
 
           <!-- Slides of the selected module -->
-          <div v-if="activeModule" class="overflow-y-auto p-2">
-            <div class="px-3 pt-2 pb-3 flex items-baseline gap-2">
-              <span class="font-semibold">{{ activeModule.name }}</span>
-              <span class="text-xs op50">{{ activeModule.slides.length }} slides</span>
+          <div v-if="activeModule" class="mo-scroll mo-slides">
+            <div class="mo-slides-head">
+              <span class="mo-slides-num">{{ String(selectedModule + 1).padStart(2, '0') }}</span>
+              <TitleRenderer v-if="activeModule.titleNo" class="mo-slides-title" :no="activeModule.titleNo" />
+              <span v-else class="mo-slides-title">{{ activeModule.name }}</span>
+              <span class="mo-slides-meta">{{ activeModule.slides.length }} {{ activeModule.slides.length === 1 ? 'slide' : 'slides' }}</span>
+              <button class="mo-slides-go" @click="go(activeModule.start)">
+                Start <div class="i-carbon:arrow-right" />
+              </button>
             </div>
             <ul class="m-0 p-0 list-none">
               <li
@@ -202,16 +206,17 @@ useEventListener('keydown', (e: KeyboardEvent) => {
                 @click="go(s.no)"
               >
                 <span class="slide-no">{{ s.no }}</span>
-                <TitleRenderer class="slide-title" :no="s.no" />
-                <div v-if="s.no === currentSlideNo" class="i-carbon:location-filled text-xs text-primary" />
+                <TitleRenderer v-if="renderableTitle(s)" class="slide-title" :no="s.no" />
+                <span v-else class="slide-title">{{ fallbackName(s) }}</span>
+                <span v-if="s.no === currentSlideNo" class="slide-here">current</span>
               </li>
             </ul>
           </div>
         </div>
 
-        <footer class="px-5 py-2 border-t border-main text-xs op60 flex flex-wrap gap-x-4 gap-y-1">
+        <footer class="mo-foot">
           <span><kbd>↑</kbd><kbd>↓</kbd> select</span>
-          <span><kbd>→</kbd><kbd>←</kbd> modules / slides</span>
+          <span><kbd>←</kbd><kbd>→</kbd> modules / slides</span>
           <span><kbd>1</kbd>–<kbd>9</kbd> module</span>
           <span><kbd>Enter</kbd> go</span>
           <span><kbd>Esc</kbd> close</span>
@@ -222,116 +227,260 @@ useEventListener('keydown', (e: KeyboardEvent) => {
 </template>
 
 <style scoped>
-.mod-item {
+.mo-panel {
+  --mo-accent: var(--slidev-theme-primary, #3ab9d5);
+  --mo-line: rgb(128 128 128 / 0.18);
+  --mo-soft: rgb(128 128 128 / 0.07);
+  --mo-bg: #fff;
+  width: min(1320px, 94vw);
+  height: min(880px, 90vh);
   display: grid;
-  grid-template-columns: 2.4rem 1fr auto;
+  grid-template-rows: max-content minmax(0, 1fr) max-content;
+  border-radius: 14px;
+  border: 1px solid var(--mo-line);
+  box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.55);
+  overflow: hidden;
+}
+.mo-head {
+  display: flex;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.55rem 0.6rem;
-  border-radius: 0.4rem;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--mo-line);
+}
+.mo-head-icon {
+  font-size: 1.3rem;
+  color: var(--mo-accent);
+}
+.mo-head-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+.mo-head-meta {
+  font-size: 0.9rem;
+  opacity: 0.5;
+}
+.mo-body {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  min-height: 0;
+}
+
+/* Thin scrollbars that only show while the pane is hovered */
+.mo-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.mo-scroll:hover {
+  scrollbar-color: rgb(128 128 128 / 0.35) transparent;
+}
+.mo-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.mo-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.mo-scroll::-webkit-scrollbar-thumb {
+  border-radius: 6px;
+  background: transparent;
+}
+.mo-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgb(128 128 128 / 0.35);
+}
+
+.mo-modules {
+  margin: 0;
+  padding: 0.75rem;
+  list-style: none;
+  border-right: 1px solid var(--mo-line);
+}
+.mod-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2.4rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.9rem;
+  padding: 0.7rem 2.6rem 0.7rem 0.9rem;
+  margin-bottom: 2px;
+  border-radius: 10px;
   cursor: pointer;
-  border: 1px solid transparent;
 }
 .mod-item:hover {
-  background: rgb(156 163 175 / 0.08);
+  background: var(--mo-soft);
 }
 .mod-item.is-selected {
-  background: rgb(156 163 175 / 0.14);
+  background: color-mix(in srgb, var(--mo-accent) 13%, transparent);
 }
-.mod-item.is-focused {
-  border-color: var(--slidev-theme-primary);
+.mod-item.is-focused::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.6rem;
+  bottom: 0.6rem;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--mo-accent);
 }
 .mod-num {
-  display: grid;
-  place-items: center;
-  height: 2rem;
-  border-radius: 0.35rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.8rem;
+  font-size: 0.95rem;
   font-weight: 700;
-  background: rgb(156 163 175 / 0.16);
+  text-align: center;
+  opacity: 0.45;
 }
-.mod-item.is-current .mod-num {
-  background: var(--slidev-theme-primary);
-  color: #fff;
+.mod-item.is-current .mod-num,
+.mod-item.is-selected .mod-num {
+  opacity: 1;
+  color: var(--mo-accent);
 }
 .mod-body {
   display: flex;
   flex-direction: column;
+  gap: 0.15rem;
   min-width: 0;
 }
 .mod-name {
+  font-size: 1.05rem;
   font-weight: 600;
-  font-size: 0.92rem;
-  line-height: 1.25;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+.mod-name :deep(p) {
+  margin: 0;
+  display: inline;
 }
 .mod-meta {
-  font-size: 0.72rem;
+  font-size: 0.82rem;
   opacity: 0.55;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mod-progress {
   display: block;
   height: 3px;
-  margin-top: 0.3rem;
+  margin-top: 0.35rem;
   border-radius: 3px;
-  background: rgb(156 163 175 / 0.2);
+  background: var(--mo-line);
   overflow: hidden;
 }
 .mod-progress i {
   display: block;
   height: 100%;
-  background: var(--slidev-theme-primary);
+  background: var(--mo-accent);
 }
 .mod-go {
+  position: absolute;
+  right: 0.5rem;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 8px;
   opacity: 0;
-  padding: 0.3rem;
-  border-radius: 0.3rem;
 }
 .mod-item:hover .mod-go,
 .mod-item.is-selected .mod-go {
-  opacity: 0.6;
+  opacity: 0.55;
 }
 .mod-go:hover {
   opacity: 1 !important;
-  background: rgb(156 163 175 / 0.2);
+  background: var(--mo-soft);
 }
 
+.mo-slides {
+  padding: 0 0.75rem 0.75rem;
+}
+.mo-slides-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 1.1rem 0.75rem 0.9rem;
+  margin-bottom: 0.25rem;
+  border-bottom: 1px solid var(--mo-line);
+  background: var(--mo-bg);
+}
+.mo-slides-num {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-weight: 700;
+  color: var(--mo-accent);
+}
+.mo-slides-title {
+  font-size: 1.2rem;
+  font-weight: 700;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mo-slides-title :deep(p) {
+  margin: 0;
+  display: inline;
+}
+.mo-slides-meta {
+  font-size: 0.85rem;
+  opacity: 0.5;
+  white-space: nowrap;
+}
+.mo-slides-go {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.8rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--mo-accent);
+  background: color-mix(in srgb, var(--mo-accent) 12%, transparent);
+}
+.mo-slides-go:hover {
+  background: color-mix(in srgb, var(--mo-accent) 22%, transparent);
+}
 .slide-item {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  padding: 0.35rem 0.75rem;
-  border-radius: 0.35rem;
+  gap: 0.9rem;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
   cursor: pointer;
-  border: 1px solid transparent;
-  font-size: 0.88rem;
+  font-size: 0.98rem;
 }
 .slide-item:hover {
-  background: rgb(156 163 175 / 0.1);
+  background: var(--mo-soft);
 }
 .slide-item.is-focused {
-  border-color: var(--slidev-theme-primary);
-}
-.slide-item.is-current {
-  background: rgb(156 163 175 / 0.16);
+  background: color-mix(in srgb, var(--mo-accent) 13%, transparent);
 }
 .slide-item.is-chapter {
-  margin-top: 0.4rem;
+  margin-top: 0.6rem;
   font-weight: 700;
 }
-.slide-item:not(.is-chapter) {
-  padding-left: 1.5rem;
+.slide-item:not(.is-chapter) .slide-title {
+  padding-left: 1rem;
+  opacity: 0.85;
+}
+.slide-item.is-current .slide-title {
+  color: var(--mo-accent);
+  opacity: 1;
 }
 .slide-no {
   flex: none;
-  width: 2.2rem;
+  width: 2.6rem;
   text-align: right;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.75rem;
-  opacity: 0.5;
+  font-size: 0.82rem;
+  opacity: 0.45;
 }
 .slide-title {
   flex: 1;
@@ -340,14 +489,58 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.slide-title :deep(p) {
+  margin: 0;
+  display: inline;
+}
+.slide-here {
+  flex: none;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  color: var(--mo-accent);
+  background: color-mix(in srgb, var(--mo-accent) 14%, transparent);
+}
+
+.mo-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.4rem;
+  padding: 0.7rem 1.5rem;
+  border-top: 1px solid var(--mo-line);
+  font-size: 0.82rem;
+  opacity: 0.6;
+}
 kbd {
   display: inline-block;
-  min-width: 1.2rem;
-  padding: 0 0.25rem;
-  margin-right: 0.15rem;
+  min-width: 1.4rem;
+  padding: 0 0.3rem;
+  margin-right: 0.2rem;
   text-align: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  border: 1px solid rgb(156 163 175 / 0.4);
-  border-radius: 0.25rem;
+  font-size: 0.78rem;
+  border: 1px solid var(--mo-line);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+}
+</style>
+
+<style>
+html.dark .mo-panel {
+  --mo-bg: #121212;
+}
+</style>
+
+<style scoped>
+@media (max-width: 1100px) {
+  .mo-body {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .mo-foot {
+    display: none;
+  }
 }
 </style>

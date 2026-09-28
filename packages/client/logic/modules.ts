@@ -6,6 +6,8 @@ export interface SlideModule {
   /** Optional module number from frontmatter (`modulenum`) */
   num?: string
   name: string
+  /** Set when the module has no explicit name: render this slide's title instead */
+  titleNo?: number
   /** First and last slide number (1-based, inclusive) */
   start: number
   end: number
@@ -33,12 +35,27 @@ const RE_PATH_SEP = /[\\/]/
 const RE_MD_EXT = /\.md$/
 const RE_CHAPTER_LAYOUT = /section|cover|title|intro/i
 
-function fallbackName(route: SlideRoute) {
-  const title = route.meta?.slide?.title
+const RE_TEMPLATE = /\{\{/
+const RE_FILE_PREFIX = /^[\d._-]+/
+const RE_FILE_SEP = /[-_]+/g
+
+/** A slide title that can be rendered as-is (no Vue template expressions that may render empty) */
+export function renderableTitle(route: SlideRoute) {
+  const title = route.meta?.slide?.title?.trim()
+  return title && !RE_TEMPLATE.test(title) ? title : undefined
+}
+
+export function fallbackName(route: SlideRoute) {
+  const title = renderableTitle(route)
   if (title)
     return title.replace(RE_HTML_TAG, '').trim()
-  const filepath = route.meta?.slide?.filepath ?? ''
-  return filepath.split(RE_PATH_SEP).pop()?.replace(RE_MD_EXT, '') || `Slide ${route.no}`
+  const fmTitle = route.meta?.slide?.frontmatter?.title
+  if (typeof fmTitle === 'string' && fmTitle.trim() && !RE_TEMPLATE.test(fmTitle))
+    return fmTitle.trim()
+  // "src/cysec/0-cover.md" -> "Cover"
+  const file = (route.meta?.slide?.filepath ?? '').split(RE_PATH_SEP).pop()?.replace(RE_MD_EXT, '') ?? ''
+  const pretty = file.replace(RE_FILE_PREFIX, '').replace(RE_FILE_SEP, ' ').trim()
+  return pretty ? pretty[0].toUpperCase() + pretty.slice(1) : `Slide ${route.no}`
 }
 
 /**
@@ -60,6 +77,7 @@ export function getSlideModules(slides: SlideRoute[]): SlideModule[] {
       index: modules.length,
       num: info.num,
       name: info.name ?? fallbackName(route),
+      titleNo: !info.name && renderableTitle(route) ? route.no : undefined,
       start: route.no,
       end: route.no,
       slides: [route],
