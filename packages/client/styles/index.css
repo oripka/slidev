@@ -229,6 +229,11 @@ html {
   margin: 0 0 0.35rem;
 }
 
+/* Pushes the footer of a page with extra click views (`printClicks`) to the bottom. */
+.slidev-handout-views-spacer {
+  flex: 1 0 auto;
+}
+
 .slidev-handout-footer-area {
   position: relative;
   display: flex;

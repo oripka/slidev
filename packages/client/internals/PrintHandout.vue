@@ -2,9 +2,13 @@
 import type { SlideRoute } from '@slidev/types'
 import HandoutBottom from '#slidev/global-components/handout-bottom'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { createFixedClicks } from '../composables/useClicks'
+import { useFixedNav } from '../composables/useNav'
 import { configs, slideHeight, slideWidth } from '../env'
+import { getPrintClicks, HANDOUT_VIEWS_PER_PAGE } from '../utils'
 import NoteDisplay from './NoteDisplay.vue'
 import PrintSlide from './PrintSlide.vue'
+import PrintSlideClick from './PrintSlideClick.vue'
 
 const props = defineProps<{
   route: SlideRoute
@@ -65,6 +69,16 @@ const firstMeasureNotesArea = ref<HTMLElement | null>(null)
 const continuationMeasureNotesArea = ref<HTMLElement | null>(null)
 const firstMeasureNotes = ref<HTMLElement | null>(null)
 const continuationMeasureNotes = ref<HTMLElement | null>(null)
+
+// Extra click states (`printClicks`) follow the slide's own pages, two per page, without notes.
+const viewPages = computed(() => {
+  const clicks = getPrintClicks(route.value)
+  const pages: number[][] = []
+  for (let i = 0; i < clicks.length; i += HANDOUT_VIEWS_PER_PAGE)
+    pages.push(clicks.slice(i, i + HANDOUT_VIEWS_PER_PAGE))
+  return pages
+})
+const viewPageBase = computed(() => pageBase.value + (paginateOverflow.value ? notePages.value.length : 1))
 
 function createListBlock(list: HTMLElement, item: Element, index: number) {
   const clone = list.cloneNode(false) as HTMLElement
@@ -320,6 +334,31 @@ onMounted(() => {
       <div class="slidev-handout-footer-area">
         <div class="slidev-handout-footer-bleed">
           <HandoutBottom :page-number="pageBase + pageIndex" :page-offset="pageOffset" />
+        </div>
+      </div>
+    </div>
+  </template>
+
+  <template v-if="!paginateOverflow || paginationReady">
+    <div
+      v-for="(views, viewIndex) of viewPages"
+      :key="`${route.no}-views-${viewIndex}`"
+      class="break-after-page slidev-handout-page slidev-handout-page--views"
+      :class="{ 'slidev-handout-page--paginated': paginateOverflow }"
+      :style="pageBoxStyle"
+    >
+      <div v-for="k of views" :key="k" class="slidev-handout-slide-area" :style="slideAreaStyle">
+        <div
+          class="slidev-handout-slide-scale-wrap"
+          :style="{ 'width': `${slideWidth}px`, 'height': `${slideHeight}px`, 'transform': `scale(${scale})`, '--slidev-slide-container-scale': scale.toString() }"
+        >
+          <PrintSlideClick :nav="useFixedNav(route, createFixedClicks(route, k))" />
+        </div>
+      </div>
+      <div class="slidev-handout-views-spacer" />
+      <div class="slidev-handout-footer-area">
+        <div class="slidev-handout-footer-bleed">
+          <HandoutBottom :page-number="viewPageBase + viewIndex" :page-offset="pageOffset" />
         </div>
       </div>
     </div>

@@ -4,6 +4,7 @@ import { computed, ref, watchEffect } from 'vue'
 import { useNav } from '../composables/useNav'
 import { injectionSlideScale } from '../constants'
 import { configs, slideAspect, slideWidth } from '../env'
+import { getHandoutViewPageCount } from '../utils'
 import PrintHandout from './PrintHandout.vue'
 
 const props = defineProps<{
@@ -33,26 +34,24 @@ const className = computed(() => ({
 const paginateOverflow = computed(() => configs.handout.paginateOverflow)
 
 const pageCounts = ref<Record<number, number>>({})
+
+// Slide page (or its note pages) plus the pages holding extra click views (`printClicks`).
+function pagesOf(no: number) {
+  const main = paginateOverflow.value ? (pageCounts.value[no] ?? 1) : 1
+  return main + getHandoutViewPageCount(slides.value[no - 1])
+}
+
 const pageBases = computed(() => {
-  if (!paginateOverflow.value) {
-    return Object.fromEntries(
-      printRange.value.map((no, index) => [no, index + 1 + (props.pageOffset ?? 0)]),
-    )
-  }
   let current = props.pageOffset ?? 0
   const bases: Record<number, number> = {}
   for (const no of printRange.value) {
     bases[no] = current + 1
-    current += pageCounts.value[no] ?? 1
+    current += pagesOf(no)
   }
   return bases
 })
 
-const totalPageCount = computed(() => {
-  if (!paginateOverflow.value)
-    return printRange.value.length
-  return printRange.value.reduce((sum, no) => sum + (pageCounts.value[no] ?? 1), 0)
-})
+const totalPageCount = computed(() => printRange.value.reduce((sum, no) => sum + pagesOf(no), 0))
 
 function updatePageCount(slideNo: number, count: number) {
   if (!paginateOverflow.value)

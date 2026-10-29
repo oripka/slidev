@@ -12,6 +12,24 @@ export function getSlideClass(route?: SlideRoute, extra = '') {
   return classes.filter(Boolean).join(' ')
 }
 
+/**
+ * Extra click states to print after the slide's final state, from `printClicks: [0, 2]` in its
+ * frontmatter. For click-driven tabs whose final state hides the earlier views.
+ */
+export function getPrintClicks(route?: SlideRoute): number[] {
+  const value = route?.meta?.slide?.frontmatter?.printClicks
+  if (!Array.isArray(value))
+    return []
+  return value.filter((n): n is number => Number.isInteger(n) && n >= 0)
+}
+
+/** Handouts place the extra click states two per page. */
+export const HANDOUT_VIEWS_PER_PAGE = 2
+
+export function getHandoutViewPageCount(route?: SlideRoute) {
+  return Math.ceil(getPrintClicks(route).length / HANDOUT_VIEWS_PER_PAGE)
+}
+
 export async function downloadPDF() {
   const { saveAs } = await import('file-saver')
   saveAs(

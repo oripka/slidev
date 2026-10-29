@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { provideLocal } from '@vueuse/core'
 import { computed } from 'vue'
-import { useNav } from '../composables/useNav'
+import { createFixedClicks } from '../composables/useClicks'
+import { useFixedNav, useNav } from '../composables/useNav'
 import { injectionSlideScale } from '../constants'
 import { configs, slideAspect, slideWidth } from '../env'
+import { getPrintClicks } from '../utils'
 import PrintSlide from './PrintSlide.vue'
+import PrintSlideClick from './PrintSlideClick.vue'
 
 const props = defineProps<{
   width: number
 }>()
 
-const { slides, printRange } = useNav()
+const { slides, printRange, isPrintWithClicks } = useNav()
 
 const width = computed(() => props.width)
 const height = computed(() => props.width / slideAspect.value)
@@ -33,7 +36,17 @@ provideLocal(injectionSlideScale, scale)
 <template>
   <div id="print-container" :class="className">
     <div id="print-content">
-      <PrintSlide v-for="no of printRange" :key="no" :route="slides[no - 1]" />
+      <template v-for="no of printRange" :key="no">
+        <PrintSlide :route="slides[no - 1]" />
+        <!-- With clicks every state is printed already. -->
+        <template v-if="!isPrintWithClicks">
+          <PrintSlideClick
+            v-for="k of getPrintClicks(slides[no - 1])"
+            :key="k"
+            :nav="useFixedNav(slides[no - 1], createFixedClicks(slides[no - 1], k))"
+          />
+        </template>
+      </template>
     </div>
   </div>
 </template>
