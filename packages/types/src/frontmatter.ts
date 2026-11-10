@@ -384,9 +384,14 @@ export interface Frontmatter extends TransitionOptions {
   hideprint?: boolean
   /**
    * The slide holds the solution of an exercise: sequential navigation passes over it and
-   * exports leave it out unless they ask for solutions (`VITE_EXPORT_SOLUTIONS=true`)
+   * exports leave it out unless they ask for solutions (`VITE_EXPORT_SOLUTIONS=true`).
+   * `'debrief'` is left out of those exports too, but stays in the presented sequence
    */
-  solution?: boolean
+  solution?: boolean | 'debrief'
+  /**
+   * Keep a slide with `skip: true` in print/export (reference material that is not presented)
+   */
+  print?: boolean
   /**
    * Click states to print besides the final one: a list of click numbers, or `false` to print
    * only the final state. By default an export prints every step (`VITE_EXPORT_CLICKS`)

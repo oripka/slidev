@@ -25,9 +25,17 @@ export function isSlideSkipped(route: SlideRoute | undefined) {
  * `solution: true` marks a slide that holds the answer to an exercise. Sequential navigation
  * passes over it (it stays reachable from the overview and by slide number), and PDF exports
  * leave it out unless the export asks for solutions (`VITE_EXPORT_SOLUTIONS=true`).
+ * `solution: debrief` is the same for exports but stays in the presented sequence: a debrief
+ * the trainer walks through after the exercise.
  */
 export function isSlideSolution(route: SlideRoute | undefined) {
   return Boolean(getSlideFrontmatter(route).solution)
+}
+
+/** A solution that sequential navigation passes over (`solution: true`, not `solution: debrief`). */
+export function isSlideSolutionHidden(route: SlideRoute | undefined) {
+  const solution = getSlideFrontmatter(route).solution
+  return Boolean(solution) && solution !== 'debrief'
 }
 
 const TRUTHY = new Set(['1', 'true', 'yes', 'on'])
@@ -38,7 +46,7 @@ export function isSolutionExport() {
 
 /** Skipped slides and solution slides are not part of the presented sequence. */
 export function isSlideOutOfSequence(route: SlideRoute | undefined) {
-  return isSlideSkipped(route) || isSlideSolution(route)
+  return isSlideSkipped(route) || isSlideSolutionHidden(route)
 }
 
 export function isSlidePrintHidden(route: SlideRoute | undefined) {
@@ -52,7 +60,8 @@ export function isSlidePrintable(route: SlideRoute | undefined) {
   // A solution slide follows the export edition, whether or not it is also skipped.
   if (isSlideSolution(route))
     return isSolutionExport()
-  return !isSlideSkipped(route)
+  // A skipped slide is left out; `print: true` keeps it as reference material in the PDFs.
+  return !isSlideSkipped(route) || getSlideFrontmatter(route).print === true
 }
 
 export function getNavigableSlides(routes: SlideRoute[]) {

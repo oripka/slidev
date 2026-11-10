@@ -69,6 +69,19 @@ describe('utils', () => {
     expect(getPrintableSlideRange(routes, [1, 2, 3])).toEqual([1, 2, 3])
     expect(getPrintableSlideRange([route(1, { solution: true, hideprint: true })], [1])).toEqual([])
     vi.unstubAllEnvs()
+
+    // A debrief is presented in sequence but printed only for the trainer.
+    const debrief = [route(1), route(2, { solution: 'debrief' }), route(3)]
+    expect(getNavigableSlides(debrief).map(route => route.no)).toEqual([1, 2, 3])
+    expect(getPrintableSlideRange(debrief, [1, 2, 3])).toEqual([1, 3])
+    vi.stubEnv('VITE_EXPORT_SOLUTIONS', '1')
+    expect(getPrintableSlideRange(debrief, [1, 2, 3])).toEqual([1, 2, 3])
+    vi.unstubAllEnvs()
+
+    // A skipped slide prints only when it asks to stay in the PDFs.
+    const skipped = [route(1, { skip: true }), route(2, { skip: true, print: true }), route(3, { skip: true, print: true, hideprint: true })]
+    expect(getNavigableSlides(skipped)).toEqual([])
+    expect(getPrintableSlideRange(skipped, [1, 2, 3])).toEqual([2])
   })
 
   it('slide status patches', () => {
