@@ -2,7 +2,7 @@ import type { ResolvedFontOptions, SlideInfo, SlideRoute } from '@slidev/types'
 import { relative, resolve } from 'node:path'
 import { slash } from '@antfu/utils'
 import MarkdownExit from 'markdown-exit'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import YAML from 'yaml'
 import { getNavigableSlides, getNextNavigableSlide, getPrevNavigableSlide, getPrintableSlideRange, getSlidePrintHiddenPatch, getSlideSkipPatch } from '../packages/client/logic/slide-status'
 import { parseAspectRatio, parseRangeString } from '../packages/parser/src'
@@ -50,6 +50,25 @@ describe('utils', () => {
       route(1, { hideprint: null, hidePrint: null }),
       route(2, { hideprint: false, hidePrint: false }),
     ], [1, 2])).toEqual([1, 2])
+  })
+
+  it('solution slides', () => {
+    const route = (no: number, frontmatter: Record<string, unknown> = {}) => ({
+      no,
+      meta: { slide: { frontmatter } },
+    }) as unknown as SlideRoute
+    const routes = [route(1), route(2, { solution: true }), route(3)]
+
+    // Presenting passes over the solution; participant exports leave it out.
+    expect(getNavigableSlides(routes).map(route => route.no)).toEqual([1, 3])
+    expect(getNextNavigableSlide(routes, 1)?.no).toBe(3)
+    expect(getPrevNavigableSlide(routes, 3)?.no).toBe(1)
+    expect(getPrintableSlideRange(routes, [1, 2, 3])).toEqual([1, 3])
+
+    vi.stubEnv('VITE_EXPORT_SOLUTIONS', 'true')
+    expect(getPrintableSlideRange(routes, [1, 2, 3])).toEqual([1, 2, 3])
+    expect(getPrintableSlideRange([route(1, { solution: true, hideprint: true })], [1])).toEqual([])
+    vi.unstubAllEnvs()
   })
 
   it('slide status patches', () => {

@@ -1,13 +1,23 @@
 <script setup lang="ts">
 import type { SlideRoute } from '@slidev/types'
+import { watchEffect } from 'vue'
 import { createFixedClicks } from '../composables/useClicks'
 import { useFixedNav, useNav } from '../composables/useNav'
 import { CLICKS_MAX } from '../constants'
+import { printClickTotals } from '../utils'
 import PrintSlideClick from './PrintSlideClick.vue'
 
 const { route } = defineProps<{ hidden?: boolean, route: SlideRoute }>()
 const { isPrintWithClicks } = useNav()
 const clicks0 = createFixedClicks(route, () => isPrintWithClicks.value ? 0 : CLICKS_MAX)
+
+// The number of `v-click` steps is known once the slide has rendered; exports that print every
+// step read it from here.
+watchEffect(() => {
+  const total = clicks0.total
+  if (Number.isInteger(total) && total > 0 && printClickTotals[route.no] !== total)
+    printClickTotals[route.no] = total
+})
 </script>
 
 <template>

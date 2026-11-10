@@ -21,17 +21,42 @@ export function isSlideSkipped(route: SlideRoute | undefined) {
   return Boolean(getSlideFrontmatter(route).skip)
 }
 
+/**
+ * `solution: true` marks a slide that holds the answer to an exercise. Sequential navigation
+ * passes over it (it stays reachable from the overview and by slide number), and PDF exports
+ * leave it out unless the export asks for solutions (`VITE_EXPORT_SOLUTIONS=true`).
+ */
+export function isSlideSolution(route: SlideRoute | undefined) {
+  return Boolean(getSlideFrontmatter(route).solution)
+}
+
+const TRUTHY = new Set(['1', 'true', 'yes', 'on'])
+
+export function isSolutionExport() {
+  return TRUTHY.has(String(import.meta.env.VITE_EXPORT_SOLUTIONS ?? '').trim().toLowerCase())
+}
+
+/** Skipped slides and solution slides are not part of the presented sequence. */
+export function isSlideOutOfSequence(route: SlideRoute | undefined) {
+  return isSlideSkipped(route) || isSlideSolution(route)
+}
+
 export function isSlidePrintHidden(route: SlideRoute | undefined) {
   const frontmatter = getSlideFrontmatter(route)
   return Boolean(frontmatter.hideprint || frontmatter.hidePrint)
 }
 
 export function isSlidePrintable(route: SlideRoute | undefined) {
-  return Boolean(route) && !isSlideSkipped(route) && !isSlidePrintHidden(route)
+  if (!route || isSlidePrintHidden(route))
+    return false
+  // A solution slide follows the export edition, whether or not it is also skipped.
+  if (isSlideSolution(route))
+    return isSolutionExport()
+  return !isSlideSkipped(route)
 }
 
 export function getNavigableSlides(routes: SlideRoute[]) {
-  return routes.filter(route => !isSlideSkipped(route))
+  return routes.filter(route => !isSlideOutOfSequence(route))
 }
 
 export function getPrintableSlideRange(routes: SlideRoute[], range: number[]) {
@@ -39,11 +64,11 @@ export function getPrintableSlideRange(routes: SlideRoute[], range: number[]) {
 }
 
 export function getNextNavigableSlide(routes: SlideRoute[], currentNo: number) {
-  return routes.find(route => route.no > currentNo && !isSlideSkipped(route))
+  return routes.find(route => route.no > currentNo && !isSlideOutOfSequence(route))
 }
 
 export function getPrevNavigableSlide(routes: SlideRoute[], currentNo: number) {
-  return routes.findLast(route => route.no < currentNo && !isSlideSkipped(route))
+  return routes.findLast(route => route.no < currentNo && !isSlideOutOfSequence(route))
 }
 
 export function getSlideSkipPatch(enabled: boolean): SlideStatusPatch {

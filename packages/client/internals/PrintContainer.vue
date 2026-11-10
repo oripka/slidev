@@ -37,8 +37,7 @@ provideLocal(injectionSlideScale, scale)
   <div id="print-container" :class="className">
     <div id="print-content">
       <template v-for="no of printRange" :key="no">
-        <PrintSlide :route="slides[no - 1]" />
-        <!-- With clicks every state is printed already. -->
+        <!-- Earlier click states first, in presenting order. With clicks every state is printed already. -->
         <template v-if="!isPrintWithClicks">
           <PrintSlideClick
             v-for="k of getPrintClicks(slides[no - 1])"
@@ -46,6 +45,7 @@ provideLocal(injectionSlideScale, scale)
             :nav="useFixedNav(slides[no - 1], createFixedClicks(slides[no - 1], k))"
           />
         </template>
+        <PrintSlide :route="slides[no - 1]" />
       </template>
     </div>
   </div>

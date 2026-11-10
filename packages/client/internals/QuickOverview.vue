@@ -10,7 +10,7 @@ import { pathPrefix, slideAspect } from '../env'
 import { openContextMenu } from '../logic/contextMenu'
 import { currentOverviewPage, overviewRowCount } from '../logic/overview'
 import { isScreenshotSupported } from '../logic/screenshot'
-import { isSlidePrintHidden, isSlideSkipped, useSlideStatusControls } from '../logic/slide-status'
+import { isSlidePrintHidden, isSlideSkipped, isSlideSolution, useSlideStatusControls } from '../logic/slide-status'
 import { snapshotManager } from '../logic/snapshot'
 import { breakpoints, showOverview, windowSize } from '../state'
 import DrawingPreview from './DrawingPreview.vue'
@@ -192,7 +192,7 @@ watch(currentOverviewPage, async () => {
             @contextmenu="openSlideStatusMenu($event, route)"
           >
             <div
-              v-if="isSlideSkipped(route) || isSlidePrintHidden(route)"
+              v-if="isSlideSkipped(route) || isSlidePrintHidden(route) || isSlideSolution(route)"
               class="absolute left-2 top-2 z-1 flex gap-1 text-[10px] font-bold uppercase tracking-wide pointer-events-none"
             >
               <span
@@ -206,6 +206,12 @@ watch(currentOverviewPage, async () => {
                 class="rounded bg-sky-600 text-white px-1.5 py-0.5 dark:bg-sky-400 dark:text-black"
               >
                 No PDF
+              </span>
+              <span
+                v-if="isSlideSolution(route)"
+                class="rounded bg-emerald-600 text-white px-1.5 py-0.5 dark:bg-emerald-400 dark:text-black"
+              >
+                Solution
               </span>
             </div>
             <SlideContainer
