@@ -4,7 +4,7 @@ import { slash } from '@antfu/utils'
 import MarkdownExit from 'markdown-exit'
 import { describe, expect, it, vi } from 'vitest'
 import YAML from 'yaml'
-import { getNavigableSlides, getNextNavigableSlide, getPrevNavigableSlide, getPrintableSlideRange, getSlidePrintHiddenPatch, getSlideSkipPatch } from '../packages/client/logic/slide-status'
+import { describeHiddenSlides, getAvailableSlideStatusOptions, getHiddenSlidesAfter, getNavigableSlides, getNextNavigableSlide, getNextSlideInWalk, getPrevNavigableSlide, getPrevSlideInWalk, getPrintableSlideRange, getSlidePrintHiddenPatch, getSlideSkipPatch, getSlideStatusPatch, slideStatusOptions } from '../packages/client/logic/slide-status'
 import { parseAspectRatio, parseRangeString } from '../packages/parser/src'
 import { getRoots } from '../packages/slidev/node/resolver'
 import { generateCoollabsFontsUrl, generateGoogleFontsUrl, stringifyMarkdownTokens, updateFrontmatterPatch } from '../packages/slidev/node/utils'
@@ -84,6 +84,47 @@ describe('utils', () => {
     expect(getPrintableSlideRange(skipped, [1, 2, 3])).toEqual([2])
   })
 
+  it('walks through hidden slides once one is open', () => {
+    const route = (no: number, frontmatter: Record<string, unknown> = {}) => ({
+      no,
+      meta: { slide: { frontmatter } },
+    }) as unknown as SlideRoute
+    const routes = [
+      route(1),
+      route(2, { solution: true }),
+      route(3, { skip: true }),
+      route(4),
+      route(5, { solution: 'debrief' }),
+      route(6, { skip: true }),
+    ]
+    const next = (no: number) => getNextSlideInWalk(routes, no)?.no
+    const prev = (no: number) => getPrevSlideInWalk(routes, no)?.no
+
+    // Regular slides pass over the hidden ones in both directions.
+    expect(next(1)).toBe(4)
+    expect(prev(4)).toBe(1)
+    // From a hidden slide every step leads to the neighbour, hidden or not.
+    expect(next(2)).toBe(3)
+    expect(next(3)).toBe(4)
+    expect(prev(3)).toBe(2)
+    expect(prev(2)).toBe(1)
+    // The regular slide in between ends the walk: the next hidden run is passed over again.
+    expect(next(4)).toBe(5)
+    expect(next(5)).toBeUndefined()
+    expect(next(6)).toBeUndefined()
+    expect(prev(6)).toBe(5)
+
+    expect(getHiddenSlidesAfter(routes, 1).map(r => r.no)).toEqual([2, 3])
+    expect(getHiddenSlidesAfter(routes, 2).map(r => r.no)).toEqual([3])
+    expect(getHiddenSlidesAfter(routes, 3)).toEqual([])
+    expect(getHiddenSlidesAfter(routes, 4)).toEqual([])
+    expect(getHiddenSlidesAfter(routes, 5).map(r => r.no)).toEqual([6])
+
+    expect(describeHiddenSlides(getHiddenSlidesAfter(routes, 1))).toBe('1 solution · 1 skipped')
+    expect(describeHiddenSlides([route(1, { solution: true }), route(2, { solution: true, skip: true })])).toBe('2 solutions')
+    expect(describeHiddenSlides([route(1, { skip: true })])).toBe('1 skipped')
+  })
+
   it('slide status patches', () => {
     expect(getSlideSkipPatch(true)).toEqual({ skip: true })
     expect(getSlideSkipPatch(false)).toEqual({ skip: null })
@@ -92,6 +133,33 @@ describe('utils', () => {
       hidePrint: null,
       hideprint: null,
     })
+    expect(getSlideStatusPatch('solution', true)).toEqual({ solution: true })
+    expect(getSlideStatusPatch('debrief', true)).toEqual({ solution: 'debrief' })
+    expect(getSlideStatusPatch('debrief', false)).toEqual({ solution: null })
+    expect(getSlideStatusPatch('keepPrint', true)).toEqual({ print: true })
+    expect(getSlideStatusPatch('finalStep', true)).toEqual({ printClicks: false })
+    expect(getSlideStatusPatch('finalStep', false)).toEqual({ printClicks: null })
+  })
+
+  it('slide status options', () => {
+    const route = (frontmatter: Record<string, unknown>) => ({
+      no: 1,
+      meta: { slide: { frontmatter } },
+    }) as unknown as SlideRoute
+    const flags = (frontmatter: Record<string, unknown>) => getAvailableSlideStatusOptions(route(frontmatter)).map(option => option.flag)
+    const enabled = (frontmatter: Record<string, unknown>) => slideStatusOptions.filter(option => option.isEnabled(route(frontmatter))).map(option => option.flag)
+
+    // Keeping a slide in the PDFs is only a question for a skipped slide that is no solution
+    expect(flags({})).toEqual(['skip', 'solution', 'debrief', 'print', 'finalStep'])
+    expect(flags({ skip: true })).toEqual(['skip', 'solution', 'debrief', 'keepPrint', 'print', 'finalStep'])
+    expect(flags({ skip: true, solution: true })).not.toContain('keepPrint')
+
+    expect(enabled({})).toEqual([])
+    expect(enabled({ skip: true, print: true })).toEqual(['skip', 'keepPrint'])
+    expect(enabled({ solution: true })).toEqual(['solution'])
+    expect(enabled({ solution: 'debrief', hideprint: true })).toEqual(['debrief', 'print'])
+    expect(enabled({ printClicks: false })).toEqual(['finalStep'])
+    expect(enabled({ printClicks: [0, 2] })).toEqual([])
   })
 
   it('aspect-ratio', () => {

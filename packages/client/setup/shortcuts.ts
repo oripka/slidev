@@ -9,9 +9,9 @@ import { downloadPDF } from '../utils'
 import { currentOverviewPage, downOverviewPage, nextOverviewPage, prevOverviewPage, upOverviewPage } from './../logic/overview'
 
 export default function setupShortcuts() {
-  const { go, goFirst, goLast, next, nextSlide, prev, prevSlide } = useNav()
+  const { go, goFirst, goLast, next, nextSlide, prev, prevSlide, toggleHiddenSlides } = useNav()
   const { drawingEnabled } = useDrawings()
-  const { escape, space, shift, left, right, up, down, enter, d, g, m, o, '`': backtick } = magicKeys
+  const { escape, space, shift, left, right, up, down, enter, d, g, h, m, o, '`': backtick } = magicKeys
 
   const context: NavOperations = {
     next,
@@ -43,6 +43,7 @@ export default function setupShortcuts() {
     { name: 'prev_up', key: and(up, navViaArrowKeys), fn: prevSlide, autoRepeat: true },
     { name: 'next_shift', key: and(right, shift), fn: nextSlide, autoRepeat: true },
     { name: 'prev_shift', key: and(left, shift), fn: prevSlide, autoRepeat: true },
+    { name: 'toggle_hidden_slides', key: and(h, not(drawingEnabled), navViaArrowKeys), fn: toggleHiddenSlides },
     { name: 'toggle_dark', key: and(d, not(drawingEnabled)), fn: toggleDark },
     { name: 'toggle_overview', key: and(or(o, backtick), not(drawingEnabled)), fn: toggleOverview },
     { name: 'hide_overview', key: and(escape, not(drawingEnabled)), fn: () => showOverview.value = false },

@@ -10,7 +10,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { CLICKS_MAX } from '../constants'
 import { configs } from '../env'
 import { useRouteQuery } from '../logic/route'
-import { getNavigableSlides, getNextNavigableSlide, getPrevNavigableSlide, getPrintableSlideRange } from '../logic/slide-status'
+import { getHiddenSlidesAfter, getNavigableSlides, getNextNavigableSlide, getNextSlideInWalk, getPrevNavigableSlide, getPrevSlideInWalk, getPrintableSlideRange, isSlideOutOfSequence } from '../logic/slide-status'
 import { getSlide, getSlidePath } from '../logic/slides'
 import { getCurrentTransition } from '../logic/transition'
 import { hmrSkipTransition } from '../state'
@@ -32,6 +32,10 @@ export interface SlidevContextNav {
   prevRoute: ComputedRef<SlideRoute>
   hasNext: ComputedRef<boolean>
   hasPrev: ComputedRef<boolean>
+  /** The current slide is skipped or a hidden solution: outside the presented sequence */
+  isCurrentSlideHidden: ComputedRef<boolean>
+  /** Skipped slides and hidden solutions that directly follow the current slide */
+  hiddenSlidesAhead: ComputedRef<SlideRoute[]>
 
   clicksContext: ComputedRef<ClicksContext>
   clicks: ComputedRef<number>
@@ -55,6 +59,8 @@ export interface SlidevContextNav {
   nextSlide: (lastClicks?: boolean) => Promise<void>
   /** Go to previous slide */
   prevSlide: (lastClicks?: boolean) => Promise<void>
+  /** Open the hidden slides that follow the current slide, or leave them for the next regular slide */
+  toggleHiddenSlides: () => Promise<void>
   /** Go to slide */
   go: (no: number | string, clicks?: number, force?: boolean) => Promise<void>
   /** Go to the first slide */
@@ -111,8 +117,10 @@ export function useNavBase(
   const clicksStart = computed(() => clicksContext.value.clicksStart)
   const clicksTotal = computed(() => clicksContext.value.total)
   const navigableSlides = computed(() => getNavigableSlides(slides.value))
-  const nextRoute = computed(() => getNextNavigableSlide(slides.value, currentSlideNo.value) ?? currentSlideRoute.value)
-  const prevRoute = computed(() => getPrevNavigableSlide(slides.value, currentSlideNo.value) ?? currentSlideRoute.value)
+  const nextRoute = computed(() => getNextSlideInWalk(slides.value, currentSlideNo.value) ?? currentSlideRoute.value)
+  const prevRoute = computed(() => getPrevSlideInWalk(slides.value, currentSlideNo.value) ?? currentSlideRoute.value)
+  const isCurrentSlideHidden = computed(() => isSlideOutOfSequence(currentSlideRoute.value))
+  const hiddenSlidesAhead = computed(() => getHiddenSlidesAfter(slides.value, currentSlideNo.value))
   const hasNext = computed(() => nextRoute.value !== currentSlideRoute.value || clicks.value < clicksTotal.value)
   const hasPrev = computed(() => prevRoute.value !== currentSlideRoute.value || clicks.value > 0)
 
@@ -159,7 +167,7 @@ export function useNavBase(
 
   async function nextSlide(lastClicks = false) {
     clicksDirection.value = 1
-    const target = getNextNavigableSlide(slides.value, currentSlideNo.value)
+    const target = getNextSlideInWalk(slides.value, currentSlideNo.value)
     if (target) {
       await go(
         target.no,
@@ -170,12 +178,23 @@ export function useNavBase(
 
   async function prevSlide(lastClicks = false) {
     clicksDirection.value = -1
-    const target = getPrevNavigableSlide(slides.value, currentSlideNo.value)
+    const target = getPrevSlideInWalk(slides.value, currentSlideNo.value)
     if (target) {
       await go(
         target.no,
         lastClicks && !isPrint.value ? CLICKS_MAX : undefined,
       )
+    }
+  }
+
+  async function toggleHiddenSlides() {
+    // Leave towards the regular slide the walk would have ended on
+    const target = isCurrentSlideHidden.value
+      ? getNextNavigableSlide(slides.value, currentSlideNo.value) ?? getPrevNavigableSlide(slides.value, currentSlideNo.value)
+      : hiddenSlidesAhead.value[0]
+    if (target) {
+      clicksDirection.value = 1
+      await go(target.no)
     }
   }
 
@@ -237,6 +256,8 @@ export function useNavBase(
     clicksTotal,
     hasNext,
     hasPrev,
+    isCurrentSlideHidden,
+    hiddenSlidesAhead,
     tocTree,
     navDirection,
     openInEditor,
@@ -247,6 +268,7 @@ export function useNavBase(
     goFirst,
     nextSlide,
     prevSlide,
+    toggleHiddenSlides,
     enterPresenter,
     exitPresenter,
   }
@@ -269,6 +291,7 @@ export function useFixedNav(
     prev: noop,
     nextSlide: noop,
     prevSlide: noop,
+    toggleHiddenSlides: noop,
     goFirst: noop,
     goLast: noop,
     go: noop,

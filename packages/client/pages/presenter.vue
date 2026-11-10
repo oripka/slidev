@@ -13,6 +13,7 @@ import ContextMenu from '../internals/ContextMenu.vue'
 import CurrentProgressBar from '../internals/CurrentProgressBar.vue'
 import DrawingControls from '../internals/DrawingControls.vue'
 import Goto from '../internals/Goto.vue'
+import HiddenSlidesChip from '../internals/HiddenSlidesChip.vue'
 import IconButton from '../internals/IconButton.vue'
 import ModuleOverview from '../internals/ModuleOverview.vue'
 import NavControls from '../internals/NavControls.vue'
@@ -28,6 +29,7 @@ import TimerBar from '../internals/TimerBar.vue'
 import TimerInlined from '../internals/TimerInlined.vue'
 import { onContextMenu } from '../logic/contextMenu'
 import { registerShortcuts } from '../logic/shortcuts'
+import { isSlideOutOfSequence } from '../logic/slide-status'
 import { decreasePresenterFontSize, increasePresenterFontSize, presenterLayout, presenterNotesFontSize, showEditor, showPresenterCursor } from '../state'
 import { sharedState } from '../state/shared'
 
@@ -307,6 +309,7 @@ onMounted(() => {
       <div ref="main" class="relative grid-section main flex flex-col">
         <div flex="~ gap-4 items-center" border="b main" p1>
           <span op50 px2>Current</span>
+          <HiddenSlidesChip detailed />
           <div flex-auto />
           <SegmentControl
             v-model="mainSlideMode"
@@ -360,7 +363,9 @@ onMounted(() => {
           </div>
         </div>
         <div class="absolute left-0 top-0 bg-main border-b border-r border-main px2 py1 op50 text-sm">
-          Next
+          Next<template v-if="nextFrame && isSlideOutOfSequence(nextFrame[0])">
+            · hidden
+          </template>
         </div>
       </div>
       <div ref="noteSection" class="relative grid-section note overflow-hidden">

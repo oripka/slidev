@@ -85,7 +85,8 @@ const top = computed(() => {
           @click="!item.disabled && item.action()"
         >
           <div class="mx-auto flex">
-            <div v-if="typeof item.icon === 'string'" :class="item.icon" class="text-1.2em ma" />
+            <div v-if="item.checked != null" :class="item.checked ? 'i-carbon:checkbox-checked' : 'i-carbon:checkbox'" class="text-1.2em ma" />
+            <div v-else-if="typeof item.icon === 'string'" :class="item.icon" class="text-1.2em ma" />
             <component :is="item.icon" v-else />
           </div>
           <div v-if="typeof item.label === 'string'">

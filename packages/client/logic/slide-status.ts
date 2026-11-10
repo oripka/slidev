@@ -2,8 +2,9 @@ import type { ContextMenuItem, SlideRoute } from '@slidev/types'
 import type { Ref } from 'vue'
 import { computed, ref } from 'vue'
 
-export type SlideStatusFlag = 'skip' | 'print'
-export type SlideStatusPatch = Record<string, true | null>
+/** `print` hides a slide from the PDFs (`hideprint`), `keepPrint` keeps a skipped one in them (`print: true`). */
+export type SlideStatusFlag = 'skip' | 'solution' | 'debrief' | 'keepPrint' | 'print' | 'finalStep'
+export type SlideStatusPatch = Record<string, boolean | 'debrief' | null>
 
 type RouteWithSlideFrontmatter = SlideRoute & {
   meta?: {
@@ -80,6 +81,48 @@ export function getPrevNavigableSlide(routes: SlideRoute[], currentNo: number) {
   return routes.findLast(route => route.no < currentNo && !isSlideOutOfSequence(route))
 }
 
+/**
+ * The slide a step forward leads to. From a slide of the presented sequence it passes over
+ * skipped slides and hidden solutions. From one of those it is simply the following slide:
+ * once a run of hidden slides has been entered it is walked through, and the first regular
+ * slide ends that.
+ */
+export function getNextSlideInWalk(routes: SlideRoute[], currentNo: number) {
+  return isSlideOutOfSequence(routes.find(route => route.no === currentNo))
+    ? routes.find(route => route.no > currentNo)
+    : getNextNavigableSlide(routes, currentNo)
+}
+
+/** The slide a step back leads to, see `getNextSlideInWalk`. */
+export function getPrevSlideInWalk(routes: SlideRoute[], currentNo: number) {
+  return isSlideOutOfSequence(routes.find(route => route.no === currentNo))
+    ? routes.findLast(route => route.no < currentNo)
+    : getPrevNavigableSlide(routes, currentNo)
+}
+
+/** The skipped slides and hidden solutions that directly follow a slide. */
+export function getHiddenSlidesAfter(routes: SlideRoute[], currentNo: number) {
+  const hidden: SlideRoute[] = []
+  for (const route of routes) {
+    if (route.no <= currentNo)
+      continue
+    if (!isSlideOutOfSequence(route))
+      break
+    hidden.push(route)
+  }
+  return hidden
+}
+
+/** "1 solution · 2 skipped" for a list of slides outside the presented sequence. */
+export function describeHiddenSlides(routes: SlideRoute[]) {
+  const solutions = routes.filter(isSlideSolutionHidden).length
+  const skipped = routes.length - solutions
+  return [
+    solutions && `${solutions} ${solutions === 1 ? 'solution' : 'solutions'}`,
+    skipped && `${skipped} skipped`,
+  ].filter(Boolean).join(' · ')
+}
+
 export function getSlideSkipPatch(enabled: boolean): SlideStatusPatch {
   return {
     skip: enabled ? true : null,
@@ -95,10 +138,77 @@ export function getSlidePrintHiddenPatch(enabled: boolean): SlideStatusPatch {
       }
 }
 
+export interface SlideStatusOption {
+  flag: SlideStatusFlag
+  /** Names the state the checkbox stands for, so it reads the same checked and unchecked */
+  label: string
+  /** Options of one group stand together in a menu */
+  group: 'sequence' | 'pdf'
+  isEnabled: (route: SlideRoute | undefined) => boolean
+  getPatch: (enabled: boolean) => SlideStatusPatch
+  /** Left out of the menus where it would change nothing */
+  isAvailable?: (route: SlideRoute | undefined) => boolean
+}
+
+/** Everything a slide's frontmatter says about being presented and printed, in menu order. */
+export const slideStatusOptions: SlideStatusOption[] = [
+  {
+    flag: 'skip',
+    label: 'Skip slide',
+    group: 'sequence',
+    isEnabled: isSlideSkipped,
+    getPatch: getSlideSkipPatch,
+  },
+  {
+    flag: 'solution',
+    label: 'Solution slide',
+    group: 'sequence',
+    isEnabled: isSlideSolutionHidden,
+    getPatch: enabled => ({ solution: enabled ? true : null }),
+  },
+  {
+    flag: 'debrief',
+    label: 'Debrief slide',
+    group: 'sequence',
+    isEnabled: route => getSlideFrontmatter(route).solution === 'debrief',
+    getPatch: enabled => ({ solution: enabled ? 'debrief' : null }),
+  },
+  {
+    flag: 'keepPrint',
+    label: 'Keep in PDF',
+    group: 'pdf',
+    isEnabled: route => getSlideFrontmatter(route).print === true,
+    getPatch: enabled => ({ print: enabled ? true : null }),
+    // Only a skipped slide is left out of the PDFs; a solution follows the export edition
+    isAvailable: route => isSlideSkipped(route) && !isSlideSolution(route),
+  },
+  {
+    flag: 'print',
+    label: 'Hide from PDF',
+    group: 'pdf',
+    isEnabled: isSlidePrintHidden,
+    getPatch: getSlidePrintHiddenPatch,
+  },
+  {
+    flag: 'finalStep',
+    // Short enough for the title column of the settings menu
+    label: 'Final step in PDF',
+    group: 'pdf',
+    isEnabled: route => getSlideFrontmatter(route).printClicks === false,
+    getPatch: enabled => ({ printClicks: enabled ? false : null }),
+  },
+]
+
+function getSlideStatusOption(flag: SlideStatusFlag) {
+  return slideStatusOptions.find(option => option.flag === flag)!
+}
+
 export function getSlideStatusPatch(flag: SlideStatusFlag, enabled: boolean): SlideStatusPatch {
-  return flag === 'skip'
-    ? getSlideSkipPatch(enabled)
-    : getSlidePrintHiddenPatch(enabled)
+  return getSlideStatusOption(flag).getPatch(enabled)
+}
+
+export function getAvailableSlideStatusOptions(route: SlideRoute | undefined) {
+  return slideStatusOptions.filter(option => option.isAvailable?.(route) ?? true)
 }
 
 export function canEditSlideStatus(route: SlideRoute | undefined) {
@@ -133,7 +243,7 @@ export function useSlideStatusControls() {
       return false
     if (flag)
       return updatingKeys.value.has(keyFor(route, flag))
-    return updatingKeys.value.has(keyFor(route, 'skip')) || updatingKeys.value.has(keyFor(route, 'print'))
+    return slideStatusOptions.some(option => updatingKeys.value.has(keyFor(route, option.flag)))
   }
 
   function setUpdating(route: SlideRoute, flag: SlideStatusFlag, updating: boolean) {
@@ -195,26 +305,28 @@ export function useSlideStatusControls() {
     return setPrintHidden(route, !isSlidePrintHidden(route))
   }
 
+  function toggleStatus(route: SlideRoute, flag: SlideStatusFlag) {
+    return setStatus(route, flag, !getSlideStatusOption(flag).isEnabled(route))
+  }
+
   function getContextMenuItems(route: SlideRoute): ContextMenuItem[] {
     if (!canEditSlideStatus(route))
       return []
 
-    const skipped = isSlideSkipped(route)
-    const printHidden = isSlidePrintHidden(route)
-    return [
-      {
-        icon: skipped ? 'i-carbon:checkbox-checked' : 'i-carbon:checkbox',
-        label: skipped ? 'Unskip slide' : 'Skip slide',
-        action: () => toggleSkip(route),
-        disabled: isUpdating(route, 'skip'),
-      },
-      {
-        icon: printHidden ? 'i-carbon:checkbox-checked' : 'i-carbon:checkbox',
-        label: printHidden ? 'Show in PDF' : 'Hide from PDF',
-        action: () => togglePrintHidden(route),
-        disabled: isUpdating(route, 'print'),
-      },
-    ]
+    const items: ContextMenuItem[] = []
+    let group: SlideStatusOption['group'] | undefined
+    for (const option of getAvailableSlideStatusOptions(route)) {
+      if (group && group !== option.group)
+        items.push('separator')
+      group = option.group
+      items.push({
+        checked: option.isEnabled(route),
+        label: option.label,
+        action: () => toggleStatus(route, option.flag),
+        disabled: isUpdating(route, option.flag),
+      })
+    }
+    return items
   }
 
   return {
@@ -223,33 +335,32 @@ export function useSlideStatusControls() {
     isUpdating,
     setPrintHidden,
     setSkip,
+    setStatus,
     togglePrintHidden,
     toggleSkip,
+    toggleStatus,
   }
 }
 
 export function useSlideStatusMenu(route: Ref<SlideRoute | undefined>) {
   const controls = useSlideStatusControls()
-  const skip = computed({
-    get: () => isSlideSkipped(route.value),
-    set(value) {
-      if (route.value)
-        controls.setSkip(route.value, value)
-    },
-  })
-  const printHidden = computed({
-    get: () => isSlidePrintHidden(route.value),
-    set(value) {
-      if (route.value)
-        controls.setPrintHidden(route.value, value)
-    },
-  })
-  const disabled = computed(() => !route.value || !canEditSlideStatus(route.value) || controls.isUpdating(route.value))
+  const disabled = computed(() => !route.value || !canEditSlideStatus(route.value))
+  const options = computed(() => getAvailableSlideStatusOptions(route.value).map(option => ({
+    flag: option.flag,
+    label: option.label,
+    enabled: option.isEnabled(route.value),
+    disabled: disabled.value || controls.isUpdating(route.value, option.flag),
+  })))
+
+  function set(flag: SlideStatusFlag, enabled: boolean) {
+    if (route.value)
+      controls.setStatus(route.value, flag, enabled)
+  }
 
   return {
     ...controls,
     disabled,
-    printHidden,
-    skip,
+    options,
+    set,
   }
 }

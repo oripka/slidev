@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { SlideRoute } from '@slidev/types'
-import { computed, toRef } from 'vue'
+import { toRef } from 'vue'
 import { useSlideStatusMenu } from '../logic/slide-status'
 import FormCheckbox from './FormCheckbox.vue'
 import FormItem from './FormItem.vue'
@@ -10,16 +10,7 @@ const props = defineProps<{
 }>()
 
 const route = toRef(props, 'route')
-const {
-  canUpdate,
-  disabled,
-  isUpdating,
-  printHidden,
-  skip,
-} = useSlideStatusMenu(route)
-
-const skipDisabled = computed(() => disabled.value || isUpdating(route.value, 'skip'))
-const printHiddenDisabled = computed(() => disabled.value || isUpdating(route.value, 'print'))
+const { canUpdate, options, set } = useSlideStatusMenu(route)
 </script>
 
 <template>
@@ -28,11 +19,12 @@ const printHiddenDisabled = computed(() => disabled.value || isUpdating(route.va
     <div class="text-xs op50 px1">
       Current Slide
     </div>
-    <FormItem title="Skip">
-      <FormCheckbox v-model="skip" :disabled="skipDisabled" />
-    </FormItem>
-    <FormItem title="Hide from PDF">
-      <FormCheckbox v-model="printHidden" :disabled="printHiddenDisabled" />
+    <FormItem v-for="option of options" :key="option.flag" :title="option.label">
+      <FormCheckbox
+        :model-value="option.enabled"
+        :disabled="option.disabled"
+        @update:model-value="set(option.flag, Boolean($event))"
+      />
     </FormItem>
   </template>
 </template>

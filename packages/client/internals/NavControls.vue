@@ -7,6 +7,7 @@ import { configs } from '../env'
 import { isColorSchemaConfigured, isDark, toggleDark } from '../logic/dark'
 import { activeElement, breakpoints, fullscreen, hasViewerCssFilter, presenterLayout, showEditor, showInfoDialog, showPresenterCursor, toggleModuleOverview, toggleOverview, togglePresenterLayout } from '../state'
 import { downloadPDF } from '../utils'
+import HiddenSlidesChip from './HiddenSlidesChip.vue'
 import IconButton from './IconButton.vue'
 import MenuButton from './MenuButton.vue'
 import Settings from './Settings.vue'
@@ -63,6 +64,11 @@ if (__SLIDEV_FEATURE_RECORD__)
       :class="barStyle"
       @mouseleave="onMouseLeave"
     >
+      <!--
+        First, so that it comes up right beside the corner dot of the play view.
+        The presenter view names the hidden slides next to the current slide instead.
+      -->
+      <HiddenSlidesChip v-if="!isEmbedded && !isPresenter" class="mx1" />
       <IconButton v-if="!isEmbedded" :title="isFullscreen ? 'Close fullscreen' : 'Enter fullscreen'" @click="toggleFullscreen">
         <div v-if="isFullscreen" class="i-carbon:minimize" />
         <div v-else class="i-carbon:maximize" />
