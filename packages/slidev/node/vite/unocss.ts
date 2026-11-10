@@ -20,6 +20,11 @@ export async function createUnocssPlugin(
 ): Promise<PluginOption> {
   const unocss = UnoCSS({
     configFile: false,
+    // Only matters in dev: the stylesheet module would hold up the start of the
+    // app until the server has confirmed the sheet, then another 100 ms. The
+    // sheet is complete from the first request (see below), later utilities
+    // arrive by HMR.
+    hmrTopLevelAwait: false,
     ...await setupUnocss(options),
     ...pluginOptions.unocss,
   })
@@ -38,7 +43,8 @@ export async function createUnocssPlugin(
  * - the utilities found in the previous run are known from the first request,
  * - every slide and component is scanned in the background while the server
  *   is idle, in slices small enough to never hold up a request,
- * - a swap is only sent when the generated utilities actually changed.
+ * - a swap is only sent when the generated utilities actually changed,
+ * - the sheet is generated once per set of tokens, not once per request.
  */
 function createUnocssDevPlugin(options: ResolvedSlidevOptions): Plugin {
   return {
@@ -49,12 +55,83 @@ function createUnocssDevPlugin(options: ResolvedSlidevOptions): Plugin {
       const ctx = api?.getContext?.()
       if (!ctx)
         return
-      filterStyleUpdates(server, ctx)
+      // The generator exists once the config is loaded
+      await ctx.ready
+      reuseGeneratedCss(ctx)
       // Not for programmatic servers without a listener (tests, tooling)
-      if (server.httpServer)
-        await prewarmTokens(server, ctx, options)
+      const idle = server.httpServer ? watchActivity(server) : undefined
+      filterStyleUpdates(server, ctx, idle)
+      if (idle)
+        await prewarmTokens(server, ctx, options, idle)
     },
   }
+}
+
+/**
+ * Background work waits for the browser: the returned function yields to the
+ * event loop, then resolves once no request is in flight and none ended in the
+ * last 150 ms. It resolves to false when the server has closed.
+ */
+function watchActivity(server: ViteDevServer) {
+  let stopped = false
+  let active = 0
+  let lastActivity = Date.now()
+  server.middlewares.use((_req, res, next) => {
+    active++
+    lastActivity = Date.now()
+    res.once('close', () => {
+      active--
+      lastActivity = Date.now()
+    })
+    next()
+  })
+  server.httpServer!.once('close', () => {
+    stopped = true
+  })
+
+  const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
+  return async function idle() {
+    await sleep(0)
+    // eslint-disable-next-line no-unmodified-loop-condition -- changed by the request and close handlers
+    while (!stopped && (active > 0 || Date.now() - lastActivity < 150))
+      await sleep(50)
+    return !stopped
+  }
+}
+
+/**
+ * UnoCSS generates the whole stylesheet for every request of it, and again on
+ * every page load, when the page asks whether its sheet is still current. With
+ * the utilities of a large deck each run takes a few hundred milliseconds in
+ * which the server answers nothing else.
+ *
+ * Tokens only accumulate, so the same number of tokens gives the same sheet:
+ * keep the result until a token joins or the config reloads.
+ */
+export function reuseGeneratedCss(ctx: Pick<UnocssPluginContext, 'uno' | 'tokens' | 'onReload'>) {
+  const uno = ctx.uno
+  const generate = uno.generate.bind(uno) as (input: unknown, options?: object) => Promise<unknown>
+  const results = new Map<string, { size: number, result: Promise<unknown> }>()
+
+  ctx.onReload(() => results.clear())
+
+  uno.generate = ((input: unknown, options?: object) => {
+    if (input !== ctx.tokens)
+      return generate(input, options)
+    const key = JSON.stringify(options ?? {})
+    const known = results.get(key)
+    if (known?.size === ctx.tokens.size)
+      return known.result
+    const result = generate(input, options)
+    // The safelist joins the tokens at the start of the call: count after it
+    const entry = { size: ctx.tokens.size, result }
+    results.set(key, entry)
+    result.catch(() => {
+      if (results.get(key) === entry)
+        results.delete(key)
+    })
+    return result
+  }) as typeof uno.generate
 }
 
 /**
@@ -63,7 +140,7 @@ function createUnocssDevPlugin(options: ResolvedSlidevOptions): Plugin {
  * time. Hold the update back for a moment, then drop it when nothing new was
  * generated.
  */
-function filterStyleUpdates(server: ViteDevServer, ctx: UnocssPluginContext) {
+function filterStyleUpdates(server: ViteDevServer, ctx: UnocssPluginContext, idle?: () => Promise<boolean>) {
   const send = server.ws.send.bind(server.ws) as (...args: any[]) => void
   // Number of matched tokens at the last swap. Tokens only accumulate, so an
   // unchanged count means an unchanged sheet; a config reload resets it.
@@ -76,14 +153,40 @@ function filterStyleUpdates(server: ViteDevServer, ctx: UnocssPluginContext) {
     baseline = -1
   })
 
+  // Every update means that UnoCSS has thrown away the compiled stylesheet,
+  // also for a token that generates nothing. Compile it again once the server
+  // is quiet: the next page load then finds it ready, like any other module.
+  const stale = new Set<string>()
+  let compileRun = 0
+  function compileWhenQuiet(updates: { path: string }[]) {
+    if (!idle)
+      return
+    for (const update of updates) {
+      if (RE_UNO_ENTRY.test(update.path))
+        stale.add(update.path)
+    }
+    const run = ++compileRun
+    setTimeout(async () => {
+      if (run !== compileRun || !await idle() || run !== compileRun)
+        return
+      const paths = [...stale]
+      stale.clear()
+      // Answers from the cache when a page has asked for the sheet in the meantime
+      for (const path of paths)
+        server.warmupRequest(path).catch(() => {})
+    }, 300)
+  }
+
   async function flush() {
     timer = undefined
     const updates = [...queued.values()]
     queued = new Map()
     queuedAt = 0
+    compileWhenQuiet(updates)
     try {
       await ctx.flushTasks()
-      const { matched } = await ctx.uno.generate(ctx.tokens, { preflights: false })
+      // The same call as the stylesheet request that follows a swap: one run serves both
+      const { matched } = await ctx.uno.generate(ctx.tokens)
       if (matched.size === baseline)
         return
       baseline = matched.size
@@ -108,14 +211,81 @@ function filterStyleUpdates(server: ViteDevServer, ctx: UnocssPluginContext) {
   }) as typeof server.ws.send
 }
 
-async function prewarmTokens(server: ViteDevServer, ctx: UnocssPluginContext, options: ResolvedSlidevOptions) {
-  const cacheFile = join(
-    server.config.cacheDir,
-    `slidev-unocss-${createHash('sha1').update(options.entry).digest('hex').slice(0, 10)}.json`,
-  )
+/**
+ * The words of the deck that are not utilities, as an earlier run found them.
+ * Whether a word is a utility depends on the config alone, so the list is
+ * only valid for the config it was made with.
+ */
+export async function readRejectedTokens(file: string, config: string): Promise<Set<string>> {
+  try {
+    const cached = JSON.parse(await readFile(file, 'utf-8'))
+    if (cached?.config === config && Array.isArray(cached.tokens))
+      return new Set(cached.tokens.filter((token: unknown) => typeof token === 'string'))
+  }
+  catch {}
+  return new Set()
+}
 
-  // The initial config load clears the token set, wait for it.
-  await ctx.ready
+export async function writeRejectedTokens(file: string, config: string, tokens: string[]) {
+  await mkdir(dirname(file), { recursive: true })
+  await writeFile(file, JSON.stringify({ config, tokens }), 'utf-8')
+}
+
+/**
+ * Identifies a resolved UnoCSS config, including its rules, variants and
+ * shortcuts: functions and patterns count by their source.
+ */
+export function fingerprintConfig(uno: { version?: string, config: unknown }): string {
+  const seen = new WeakSet<object>()
+  try {
+    const json = JSON.stringify(uno.config, (_key, value) => {
+      if (typeof value === 'function' || value instanceof RegExp)
+        return String(value)
+      if (value instanceof Map || value instanceof Set)
+        value = [...value]
+      if (typeof value === 'object' && value !== null) {
+        // Shared and circular parts once
+        if (seen.has(value))
+          return '[seen]'
+        seen.add(value)
+      }
+      return value
+    })
+    return createHash('sha1').update(`${uno.version}\n${json}`).digest('hex')
+  }
+  catch {
+    // Matches no stored list
+    return `unknown-${Date.now()}`
+  }
+}
+
+/**
+ * The utilities worth seeding on the next start: what generated CSS and is
+ * still used by a source, without the safelist.
+ */
+export function selectCachedUtilities(matched: Iterable<string>, known: Set<string>, safelist: Set<string>): string[] {
+  return [...matched].filter(token => known.has(token) && !safelist.has(token)).sort()
+}
+
+/**
+ * A seeded token is in the set before any module asks for it, so the set does
+ * not show whether one still does. Notes the watched tokens that are added again.
+ */
+export function recordUse(tokens: Set<string>, watched: Set<string>): Set<string> {
+  const used = new Set<string>()
+  const add = tokens.add
+  tokens.add = function (token) {
+    if (watched.has(token))
+      used.add(token)
+    return add.call(this, token)
+  }
+  return used
+}
+
+async function prewarmTokens(server: ViteDevServer, ctx: UnocssPluginContext, options: ResolvedSlidevOptions, idle: () => Promise<boolean>) {
+  const cacheName = `slidev-unocss-${createHash('sha1').update(options.entry).digest('hex').slice(0, 10)}`
+  const cacheFile = join(server.config.cacheDir, `${cacheName}.json`)
+  const rejectedFile = join(server.config.cacheDir, `${cacheName}-rejected.json`)
 
   // Utilities of the previous run: the first stylesheet is already complete.
   const seeded = new Set<string>()
@@ -131,32 +301,7 @@ async function prewarmTokens(server: ViteDevServer, ctx: UnocssPluginContext, op
     }
   }
   catch {}
-
-  let stopped = false
-  let active = 0
-  let lastActivity = Date.now()
-  server.middlewares.use((_req, res, next) => {
-    active++
-    lastActivity = Date.now()
-    res.once('close', () => {
-      active--
-      lastActivity = Date.now()
-    })
-    next()
-  })
-  server.httpServer!.once('close', () => {
-    stopped = true
-  })
-
-  const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
-  // Yield to the event loop, then wait until no request is in flight.
-  async function idle() {
-    await sleep(0)
-    // eslint-disable-next-line no-unmodified-loop-condition -- changed by the request and close handlers
-    while (!stopped && (active > 0 || Date.now() - lastActivity < 150))
-      await sleep(50)
-    return !stopped
-  }
+  const reused = recordUse(ctx.tokens, seeded)
 
   async function* sources(): AsyncGenerator<string> {
     for (const slide of options.data.slides)
@@ -193,10 +338,19 @@ async function prewarmTokens(server: ViteDevServer, ctx: UnocssPluginContext, op
       await ctx.uno.applyExtractors(expandVariantGroup(code), undefined, found)
     }
 
+    // Most of what the extractors find is prose. Asking the generator about
+    // every word takes seconds with a large deck, so the words it turned down
+    // are remembered and only new ones are asked about.
+    const config = fingerprintConfig(ctx.uno)
+    const rejected = await readRejectedTokens(rejectedFile, config)
+    if (!await idle())
+      return
+
     // Resolve the unknown tokens in small slices. The generator caches each
     // verdict, so nothing here blocks the server for longer than one slice.
     // Only tokens that generate CSS join the set, which keeps it small.
-    const fresh = [...found].filter(token => token.length <= MAX_TOKEN_LENGTH && !ctx.tokens.has(token))
+    const candidates = [...found].filter(token => token.length <= MAX_TOKEN_LENGTH)
+    const fresh = candidates.filter(token => !ctx.tokens.has(token) && !rejected.has(token))
     const useful: string[] = []
     for (let i = 0; i < fresh.length; i += WARM_SLICE_TOKENS) {
       if (!await idle())
@@ -215,11 +369,19 @@ async function prewarmTokens(server: ViteDevServer, ctx: UnocssPluginContext, op
       ctx.invalidate()
 
     // Remember what generated CSS, without keeping utilities that no source uses any more
-    const { matched } = await ctx.uno.generate(ctx.tokens, { preflights: false })
-    const known = new Set([...found, ...organic])
-    const keep = [...matched].filter(token => known.has(token)).sort()
+    const { matched } = await ctx.uno.generate(ctx.tokens)
+    const known = new Set([...found, ...organic, ...reused])
+    // The generator adds the safelist to whatever it is given. Those tokens
+    // need no place in the cache: seeded, they would look unused on the next
+    // start and leave it, only to come back the start after.
+    const safelist = new Set<string>()
+    await ctx.uno.generate(safelist, { preflights: false })
+    const keep = selectCachedUtilities(matched, known, safelist)
     await mkdir(dirname(cacheFile), { recursive: true })
     await writeFile(cacheFile, JSON.stringify(keep), 'utf-8')
+    // And what did not. A word that became a utility after all, because a
+    // module brought it in, leaves the list here.
+    await writeRejectedTokens(rejectedFile, config, candidates.filter(token => !matched.has(token)))
   }
 
   const start = () => setTimeout(() => run().catch(error => server.config.logger.warn(`[slidev] UnoCSS token scan failed: ${error}`)), 500)

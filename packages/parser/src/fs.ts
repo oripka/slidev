@@ -1,4 +1,5 @@
 import type { PreparserExtensionLoader, SlideInfo, SlidevData, SlidevMarkdown, SlidevPreparserExtension, SourceSlideInfo } from '@slidev/types'
+import type { ParsedSlide } from './core'
 import { existsSync } from 'node:fs'
 import { readFile, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
@@ -14,6 +15,12 @@ const RE_CRLF = /\r?\n/g
 export * from './core'
 
 let preparserExtensionLoader: PreparserExtensionLoader | null = null
+
+/**
+ * The dev server loads the whole deck again on every save. Per entry file, the
+ * slides of the last load: only the slides whose text changed are parsed again.
+ */
+const devSlideCaches = new Map<string, Map<string, ParsedSlide>>()
 
 export function injectPreparserExtensionLoader(fn: PreparserExtensionLoader) {
   preparserExtensionLoader = fn
@@ -52,6 +59,13 @@ export async function load(
     extensions = await preparserExtensionLoader(o, filepath, mode)
   }
 
+  let slideCache: Map<string, ParsedSlide> | undefined
+  if (mode === 'dev') {
+    slideCache = devSlideCaches.get(filepath)
+    if (!slideCache)
+      devSlideCaches.set(filepath, slideCache = new Map())
+  }
+
   const markdownFiles: Record<string, SlidevMarkdown> = {}
   const watchFiles: Record<string, Set<number>> = {}
   const slides: SlideInfo[] = []
@@ -60,7 +74,7 @@ export async function load(
     let md = markdownFiles[path]
     if (!md) {
       const raw = await loadSource(path)
-      md = await parse(raw, path, extensions)
+      md = await parse(raw, path, extensions, { slideCache })
       markdownFiles[path] = md
       watchFiles[path] = new Set()
     }
@@ -131,6 +145,17 @@ export async function load(
   }
 
   const entry = await loadMarkdown(slash(filepath))
+
+  if (slideCache) {
+    // Keep what this load used: the cache stays as large as the deck
+    const used = new Set<string>()
+    for (const md of Object.values(markdownFiles))
+      md.slides.forEach(slide => used.add(slide.raw))
+    for (const raw of slideCache.keys()) {
+      if (!used.has(raw))
+        slideCache.delete(raw)
+    }
+  }
 
   const headmatter = { ...entry.slides[0]?.frontmatter }
   if (slides[0]?.title)

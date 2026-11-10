@@ -83,6 +83,45 @@ f
       .toEqual({ })
   })
 
+  it('parse with a slide cache', async () => {
+    const source = (b: string) => `---\nlayout: cover\n---\n# a\n\n---\nclicks: 2\ntags: [x, y]\n---\n# ${b}\n\n<!-- note -->\n\n---\n\n![c](/c.png)\n`
+    const slideCache = new Map()
+    const plain = await parse(source('b'), 'file.md')
+    const first = await parse(source('b'), 'file.md', undefined, { slideCache })
+    expect(first).toEqual(plain)
+    expect(slideCache.size).toBe(3)
+
+    // What a caller changes in place stays out of the cache
+    first.slides[1].frontmatter.tags.push('z')
+    first.slides[1].frontmatterDoc!.set('clicks', 5)
+    first.slides[2].images!.push('/d.png')
+    const parsed = [...slideCache.values()]
+    expect(await parse(source('b'), 'file.md', undefined, { slideCache })).toEqual(plain)
+    expect(parsed.every((slide, i) => slide === [...slideCache.values()][i])).toBe(true)
+
+    // Only the slide with new text is parsed
+    const changed = await parse(source('b2'), 'file.md', undefined, { slideCache })
+    expect(changed).toEqual(await parse(source('b2'), 'file.md'))
+    expect(slideCache.size).toBe(4)
+    expect([...slideCache.values()].slice(0, 3).every((slide, i) => slide === parsed[i])).toBe(true)
+  })
+
+  it('load in dev parses only changed slides and forgets removed ones', async () => {
+    const filepath = slash(resolve(userRoot, 'dev-cache.md'))
+    const source = (b: string) => `# a\n\n---\nskip: true\n---\n# ${b}\n\n---\n\n# c\n`
+    const first = await load(userRoot, filepath, { [filepath]: source('b') }, 'dev')
+    expect(first).toEqual(await load(userRoot, filepath, { [filepath]: source('b') }))
+
+    first.slides[1].source.frontmatter.skip = false
+    const second = await load(userRoot, filepath, { [filepath]: source('b') }, 'dev')
+    expect(second.slides[1].frontmatter.skip).toBe(true)
+    expect(second.slides[1].source).not.toBe(first.slides[1].source)
+
+    const third = await load(userRoot, filepath, { [filepath]: source('b2') }, 'dev')
+    expect(third).toEqual(await load(userRoot, filepath, { [filepath]: source('b2') }))
+    expect(third.slides.map(slide => slide.title)).toEqual(['a', 'b2', 'c'])
+  })
+
   it('load keeps skipped slides but removes hidden and disabled slides', async () => {
     const filepath = slash(resolve(userRoot, 'skip-hidden.md'))
     const data = await load(userRoot, filepath, {

@@ -13,9 +13,18 @@ const RE_HEADING = /^(#+) (.*)$/m
 const RE_LEADING_BACKTICKS = /^\s*`+/
 const RE_CRLF = /\r?\n/g
 
+export type ParsedSlide = Omit<SourceSlideInfo, 'filepath' | 'index' | 'start' | 'contentStart' | 'end'>
+
 export interface SlidevParserOptions {
   noParseYAML?: boolean
   preserveCR?: boolean
+  /**
+   * Parsed slides by their source text. A deck that is parsed again and again
+   * (the dev server, on every save) passes the same map each time: slides with
+   * unchanged text are copied from it instead of being parsed again. Use one
+   * map per set of the other options.
+   */
+  slideCache?: Map<string, ParsedSlide>
 }
 
 export function stringify(data: SlidevMarkdown) {
@@ -141,7 +150,34 @@ export function detectFeatures(code: string): SlidevDetectedFeatures {
   }
 }
 
-export function parseSlide(raw: string, options: SlidevParserOptions = {}): Omit<SourceSlideInfo, 'filepath' | 'index' | 'start' | 'contentStart' | 'end'> {
+/**
+ * `parseSlide` through `options.slideCache`. The cache keeps its own copy:
+ * callers change the frontmatter and its YAML document in place.
+ */
+function parseSlideCached(raw: string, options: SlidevParserOptions): ParsedSlide {
+  const cache = options.slideCache
+  if (!cache)
+    return parseSlide(raw, options)
+  let parsed = cache.get(raw)
+  if (!parsed) {
+    parsed = parseSlide(raw, options)
+    cache.set(raw, parsed)
+  }
+  try {
+    return {
+      ...parsed,
+      frontmatter: structuredClone(parsed.frontmatter),
+      frontmatterDoc: parsed.frontmatterDoc?.clone(),
+      images: parsed.images && [...parsed.images],
+    }
+  }
+  catch {
+    // A frontmatter value that cannot be copied
+    return parseSlide(raw, options)
+  }
+}
+
+export function parseSlide(raw: string, options: SlidevParserOptions = {}): ParsedSlide {
   const matterResult = matter(raw, options)
   let note: string | undefined
   const frontmatter = matterResult.data || {}
@@ -205,7 +241,7 @@ export async function parse(
       return
     const raw = lines.slice(start, end).join('\n')
     const slide: SourceSlideInfo = {
-      ...parseSlide(raw, options),
+      ...parseSlideCached(raw, options),
       filepath,
       index: slides.length,
       start,
@@ -301,7 +337,7 @@ export function parseSync(
       return
     const raw = lines.slice(start, end).join('\n')
     const slide: SourceSlideInfo = {
-      ...parseSlide(raw, options),
+      ...parseSlideCached(raw, options),
       filepath,
       index: slides.length,
       start,
