@@ -2,41 +2,55 @@ import type { VirtualModuleTemplate } from './types'
 
 export const VIRTUAL_SLIDE_PREFIX = '/@slidev/slides/'
 export const VIRTUAL_SLIDE_METADATA = '/@slidev/metadata'
+export const VIRTUAL_SLIDE_NOTES = '/@slidev/notes'
 
 export const templateSlides: VirtualModuleTemplate = {
   id: '/@slidev/slides',
   async getContent({ data, utils, mode }) {
     const layouts = await utils.getLayouts()
+    const dev = mode === 'dev'
+    // One line per slide. Loaders and async components are created from this
+    // list at runtime, so the module stays small for decks with many slides.
     const statements = [
       `import { defineAsyncComponent, shallowRef } from 'vue'`,
       `import SlideError from '${layouts.error}'`,
       `import SlideLoading from '@slidev/client/internals/SlideLoading.vue'`,
-      ...(mode === 'dev' ? [`import { metas } from '${VIRTUAL_SLIDE_METADATA}'`] : []),
-      `const componentsCache = new Array(${data.slides.length})`,
-      `const getAsyncComponent = (idx, loader) => defineAsyncComponent({`,
-      `  loader,`,
-      `  delay: 300,`,
-      `  loadingComponent: SlideLoading,`,
-      `  errorComponent: SlideError,`,
-      `  onError: e => console.error('Failed to load slide ' + (idx + 1), e) `,
+      ...(dev
+        ? [`import { metas } from '${VIRTUAL_SLIDE_METADATA}'`]
+        : [
+            ...data.slides.map((_, idx) => `import { meta as f${idx + 1} } from '${VIRTUAL_SLIDE_PREFIX}${idx + 1}/frontmatter'`),
+            `const metas = [${data.slides.map((_, idx) => `f${idx + 1}`).join(',')}]`,
+          ]),
+      `const imports = [`,
+      ...data.slides.map((_, idx) => `() => import('${VIRTUAL_SLIDE_PREFIX}${idx + 1}/md'),`),
+      `]`,
+      `const componentsCache = new Array(imports.length)`,
+      `const data = imports.map((load, idx) => {`,
+      // For some unknown reason, import error won't be caught by the error component. Catch it here.
+      `  const loader = async () => {`,
+      `    try { return componentsCache[idx] ??= await load() }`,
+      `    catch (e) { console.error('slide failed to load', e); return SlideError }`,
+      `  }`,
+      `  let component`,
+      `  return {`,
+      `    no: idx + 1,`,
+      `    meta: metas[idx],`,
+      `    load: loader,`,
+      // Created on first use: most slides of a large deck are never shown in a session
+      `    get component() {`,
+      `      return component ??= defineAsyncComponent({`,
+      `        loader,`,
+      `        delay: 300,`,
+      `        loadingComponent: SlideLoading,`,
+      `        errorComponent: SlideError,`,
+      `        onError: e => console.error('Failed to load slide ' + (idx + 1), e),`,
+      `      })`,
+      `    },`,
+      `  }`,
       `})`,
     ]
-    const slides = data.slides
-      .map((_, idx) => {
-        const no = idx + 1
-        statements.push(
-          ...(mode === 'dev' ? [] : [`import { meta as f${no} } from '${VIRTUAL_SLIDE_PREFIX}${no}/frontmatter'`]),
-          // For some unknown reason, import error won't be caught by the error component. Catch it here.
-          `const load${no} = async () => {`,
-          `  try { return componentsCache[${idx}] ??= await import('${VIRTUAL_SLIDE_PREFIX}${no}/md') }`,
-          `  catch (e) { console.error('slide failed to load', e); return SlideError }`,
-          `}`,
-        )
-        return `{ no: ${no}, meta: ${mode === 'dev' ? `metas[${idx}]` : `f${no}`}, load: load${no}, component: getAsyncComponent(${idx}, load${no}) }`
-      })
     return [
       ...statements,
-      `const data = [\n${slides.join(',\n')}\n]`,
       `if (import.meta.hot) {`,
       `  import.meta.hot.data.slides ??= shallowRef()`,
       `  import.meta.hot.data.slides.value = data`,

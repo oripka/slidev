@@ -6,11 +6,14 @@ import { slash, uniq } from '@antfu/utils'
 import { createResolve } from 'mlly'
 import { mergeConfig } from 'vite'
 import { isInstalledGlobally, resolveImportPath, toAtFS } from '../resolver'
+import { VIRTUAL_SLIDE_PREFIX } from '../virtual/slides'
 
 const RE_SLIDEV_CLIENT = /^@slidev\/client$/
 const RE_SLIDEV_CLIENT_SUBPATH = /^@slidev\/client\/(.*)/
 const RE_SLIDEV_VIRTUAL = /^#slidev\/(.*)/
 const RE_MONACO_EDITOR = /\/monaco-editor(?:-core)?\//
+const RE_VUEUSE_CORE = /^@vueuse\/core$/
+const RE_VUEUSE_SHARED = /^@vueuse\/shared$/
 
 const INCLUDE_GLOBAL = [
   '@typescript/ata',
@@ -66,14 +69,29 @@ const ASYNC_MODULES = [
 ]
 
 export function createConfigPlugin(options: ResolvedSlidevOptions): Plugin {
+  // Same as Vite's default resolve conditions
+  const resolveConditions = ['import', 'module', 'browser', 'default', options.mode === 'build' ? 'production' : 'development']
   const resolveClientDep = createResolve({
-    // Same as Vite's default resolve conditions
-    conditions: ['import', 'module', 'browser', 'default', options.mode === 'build' ? 'production' : 'development'],
+    conditions: resolveConditions,
     url: pathToFileURL(options.clientRoot),
   })
   return {
     name: 'slidev:config',
     async config(config) {
+      // Decks and themes often depend on their own, older VueUse. Serving it
+      // next to the client's copy doubles what the browser fetches and parses
+      // for the same composables, so every import resolves to the client's.
+      const vueuseAlias: { find: RegExp, replacement: string }[] = []
+      try {
+        const core = await resolveClientDep('@vueuse/core')
+        const shared = await createResolve({ conditions: resolveConditions, url: core })('@vueuse/shared')
+        vueuseAlias.push(
+          { find: RE_VUEUSE_CORE, replacement: fileURLToPath(core) },
+          { find: RE_VUEUSE_SHARED, replacement: fileURLToPath(shared) },
+        )
+      }
+      catch {}
+
       const injection: UserConfig = {
         define: options.utils.define,
         resolve: {
@@ -94,6 +112,7 @@ export function createConfigPlugin(options: ResolvedSlidevOptions): Plugin {
               find: 'vue',
               replacement: await resolveImportPath('vue/dist/vue.esm-bundler.js', true),
             },
+            ...vueuseAlias,
             ...(isInstalledGlobally.value
               ? await Promise.all(INCLUDE_GLOBAL.map(async dep => ({
                   find: dep,
@@ -134,6 +153,12 @@ export function createConfigPlugin(options: ResolvedSlidevOptions): Plugin {
               ...options.roots,
             ]),
           },
+          // Transform the entry and the play view while the browser is still opening
+          ...(options.mode === 'dev' && {
+            warmup: {
+              clientFiles: [join(options.clientRoot, 'main.ts'), join(options.clientRoot, 'pages/play.vue')],
+            },
+          }),
         },
         publicDir: join(options.userRoot, 'public'),
         build: {
@@ -192,6 +217,11 @@ export function createConfigPlugin(options: ResolvedSlidevOptions): Plugin {
       return mergeConfig(injection, config)
     },
     configureServer(server) {
+      if (options.mode === 'dev') {
+        server.httpServer?.once('listening', () => {
+          server.warmupRequest(`${VIRTUAL_SLIDE_PREFIX}1/md`).catch(() => {})
+        })
+      }
       // serve our index.html after vite history fallback
       return () => {
         server.middlewares.use(async (req, res, next) => {

@@ -88,10 +88,33 @@ function openSlideInNewTab(path: string) {
   a.click()
 }
 
-function scrollToSlide(idx: number, behavior: ScrollBehavior = 'smooth', block: ScrollLogicalPosition = 'start') {
+let scrollRequest = 0
+
+async function scrollToSlide(idx: number, behavior: ScrollBehavior = 'smooth', block: ScrollLogicalPosition = 'start') {
   const el = blocks.get(idx)
-  if (el)
-    el.scrollIntoView({ behavior, block })
+  const container = overviewElement.value
+  if (!el || !container)
+    return
+  const request = ++scrollRequest
+  el.scrollIntoView({ behavior, block })
+  // Rows away from the viewport only have an estimated height, so the target
+  // moves while the rows around it are laid out. Correct until it rests.
+  if (behavior === 'smooth') {
+    await new Promise<void>((resolve) => {
+      container.addEventListener('scrollend', () => resolve(), { once: true })
+      setTimeout(resolve, 1500)
+    })
+  }
+  let stable = 0
+  for (let i = 0; i < 12 && stable < 2; i++) {
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    // A newer request took over
+    if (request !== scrollRequest)
+      return
+    const before = container.scrollTop
+    el.scrollIntoView({ behavior: 'auto', block })
+    stable = Math.abs(container.scrollTop - before) < 1 ? stable + 1 : 0
+  }
 }
 
 function onMarkerClick(e: MouseEvent, clicks: number, route: SlideRoute) {
@@ -179,7 +202,7 @@ onMounted(() => {
         v-for="(route, idx) of slides"
         :key="route.no"
         :ref="el => { blocks.set(idx, el as HTMLElement); register(idx, el as HTMLElement) }"
-        class="relative border-t border-main of-hidden flex gap-4 min-h-50 group"
+        class="slidev-overview-row relative border-t border-main of-hidden flex gap-4 min-h-50 group"
         :class="[idx === 0 ? 'pt5' : '', selectedSlideNo === route.no ? 'bg-primary:5' : '']"
       >
         <div class="select-none w-13 text-right my4 flex flex-col gap-1 items-end">
@@ -298,3 +321,11 @@ onMounted(() => {
     <ContextMenu />
   </div>
 </template>
+
+<style>
+/* Rows far from the viewport keep their place but skip layout and paint. */
+.slidev-overview-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+</style>

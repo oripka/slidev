@@ -1,6 +1,7 @@
 import type { RouteLocationNormalized, RouteRecordRaw } from 'vue-router'
 import configs from '#slidev/configs'
 import setups from '#slidev/setups/routes'
+import { loadSlideNotes } from '../logic/notes'
 
 export default function setupRoutes() {
   const routes: RouteRecordRaw[] = []
@@ -116,5 +117,20 @@ export default function setupRoutes() {
     },
   )
 
-  return setups.reduce((routes, setup) => setup(routes), routes)
+  const resolved = setups.reduce((routes, setup) => setup(routes), routes)
+
+  // In dev the slide index comes without speaker notes. Only the play view
+  // never shows the note of a slide it has not loaded; all others wait for them.
+  if (__DEV__) {
+    for (const route of resolved) {
+      if (route.name === 'play' || route.redirect)
+        continue
+      const guards = route.beforeEnter ? [route.beforeEnter].flat() : []
+      route.beforeEnter = [...guards, async () => {
+        await loadSlideNotes()
+      }]
+    }
+  }
+
+  return resolved
 }

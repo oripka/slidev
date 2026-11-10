@@ -36,7 +36,8 @@ const props = defineProps({
 const { isPrintMode } = useNav()
 
 const container = ref<HTMLDivElement | null>(null)
-const containerSize = useElementSize(container)
+// A fixed width needs no measurement: skip the ResizeObserver for previews.
+const containerSize = useElementSize(() => props.width ? null : container.value)
 const slideElement = ref<HTMLElement | null>(null)
 
 const width = computed(() => props.width ?? containerSize.width.value)

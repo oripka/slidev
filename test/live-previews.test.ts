@@ -57,33 +57,35 @@ describe('live slide previews', () => {
     return { scope, enabled, previews, loads, enter, flush, elements, observers }
   }
 
-  it('loads only nearby slides with three concurrent requests and retains them on reopening', async () => {
+  it('loads only nearby slides with eight concurrent requests and retains them on reopening', async () => {
     const s = setup()
     await nextTick()
     expect(s.loads).toEqual([])
-    s.enter([0, 1, 2, 3, 4, 5])
-    expect(s.loads).toEqual([0, 1, 2])
+    const first = Array.from({ length: 12 }, (_, i) => i)
+    s.enter(first)
+    expect(s.loads).toEqual(first.slice(0, 8))
     await s.flush()
-    expect(s.loads).toEqual([0, 1, 2, 3, 4, 5])
+    expect(s.loads).toEqual(first)
     await s.flush()
-    expect(s.previews.rendered.value.size).toBe(6)
+    expect(s.previews.rendered.value.size).toBe(12)
     s.enabled.value = false
     await nextTick()
     s.enabled.value = true
     await nextTick()
     s.enter([0, 1, 2])
-    expect(s.loads).toHaveLength(6)
+    expect(s.loads).toHaveLength(12)
     s.scope.stop()
   })
 
   it('drops obsolete queued work after a long jump and caps mounted slides', async () => {
     const s = setup()
     await nextTick()
-    s.enter([0, 1, 2, 3, 4, 5])
-    s.enter([0, 1, 2, 3, 4, 5], false)
+    const left = Array.from({ length: 12 }, (_, i) => i)
+    s.enter(left)
+    s.enter(left, false)
     s.enter([900, 901, 902])
     await s.flush()
-    expect(s.loads).toEqual([0, 1, 2, 900, 901, 902])
+    expect(s.loads).toEqual([...left.slice(0, 8), 900, 901, 902])
     await s.flush()
     expect([...s.previews.rendered.value]).toEqual([900, 901, 902])
     s.enter([900, 901, 902], false)
@@ -91,18 +93,18 @@ describe('live slide previews', () => {
     for (let i = 0; i < 16; i++)
       await s.flush()
     expect(s.previews.rendered.value.size).toBe(40)
-    expect(s.loads).toHaveLength(46)
+    expect(s.loads).toHaveLength(51)
     s.scope.stop()
   })
 
   it('does not mount late results after the overview is disposed', async () => {
     const s = setup()
     await nextTick()
-    s.enter([0, 1, 2, 3])
+    s.enter(Array.from({ length: 12 }, (_, i) => i))
     s.scope.stop()
     await s.flush()
     expect(s.previews.rendered.value.size).toBe(0)
-    expect(s.loads).toHaveLength(3)
+    expect(s.loads).toHaveLength(8)
   })
 
   it('prioritizes new visible rows when earlier rows remain in the observer buffer', async () => {

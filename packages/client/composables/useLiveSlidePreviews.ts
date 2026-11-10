@@ -4,7 +4,13 @@ import { nextTick, onScopeDispose, shallowRef, watch } from 'vue'
 import { selectPreviewCache } from '../logic/preview-cache'
 
 // Cache real mounted slides, not screenshots. A single pair of observers serves
-// the whole overview, and only three module loads may be in flight at once.
+// the whole overview. Module loads run in parallel; the loaded slides are then
+// mounted in batches, one batch per frame, so a fast scroll does not turn into
+// one reactive update and one layout pass per slide.
+const MAX_LOADS = 8
+const MIN_BATCH = 2
+const MAX_BATCH = 16
+
 export function useLiveSlidePreviews(
   slides: Ref<SlideRoute[]>,
   root: Ref<HTMLElement | null>,
@@ -16,6 +22,10 @@ export function useLiveSlidePreviews(
   const indices = new WeakMap<Element, number>()
   const nearby = new Set<number>()
   const pending = new Set<number>()
+  // Loaded and waiting for the next frame to be mounted
+  const ready = new Set<number>()
+  let batch = 6
+  let frame = 0
   let recent: number[] = []
   let observer: IntersectionObserver | undefined
   let visibleObserver: IntersectionObserver | undefined
@@ -41,33 +51,69 @@ export function useLiveSlidePreviews(
     }).sort((a, b) => Number(visible.value.has(b.idx)) - Number(visible.value.has(a.idx)) || a.distance - b.distance).map(({ idx }) => idx).slice(0, cacheLimit())
   }
 
+  function flush() {
+    frame = 0
+    if (disposed || !enabled.value) {
+      ready.clear()
+      return
+    }
+    const take: number[] = []
+    for (const idx of ready) {
+      ready.delete(idx)
+      if (nearby.has(idx) && !rendered.value.has(idx))
+        take.push(idx)
+      if (take.length >= batch)
+        break
+    }
+    if (take.length) {
+      const start = performance.now()
+      recent = selectPreviewCache(take, recent, cacheLimit())
+      const keep = new Set(selectPreviewCache(wanted(), recent, cacheLimit()))
+      rendered.value = new Set([...rendered.value, ...take].filter(i => keep.has(i)))
+      // Adapt the batch to what this machine mounts within a frame or two.
+      void nextTick(() => {
+        const cost = performance.now() - start
+        if (cost > 24)
+          batch = Math.max(MIN_BATCH, Math.floor(batch / 2))
+        else if (cost < 10)
+          batch = Math.min(MAX_BATCH, batch + 2)
+      })
+    }
+    if (ready.size)
+      schedule()
+    pump()
+  }
+
+  function schedule() {
+    if (!frame)
+      frame = requestAnimationFrame(flush)
+  }
+
   function pump() {
     if (disposed || !enabled.value)
       return
     const candidates = wanted()
     for (const idx of candidates) {
-      if (pending.size >= 3)
+      if (pending.size >= MAX_LOADS)
         break
-      if (rendered.value.has(idx) || pending.has(idx))
+      if (rendered.value.has(idx) || pending.has(idx) || ready.has(idx))
         continue
       const route = slides.value[idx]
       if (!route)
         continue
       const version = generation
+      let loaded = false
       pending.add(idx)
-      void route.load().then(async () => {
+      void route.load().then(() => {
         if (disposed || version !== generation || !enabled.value || !nearby.has(idx))
           return
-        recent = selectPreviewCache([idx], recent, cacheLimit())
-        const keep = selectPreviewCache(wanted(), recent, cacheLimit())
-        rendered.value = new Set([...rendered.value, idx].filter(i => keep.includes(i)))
-        // Let Vue and the browser paint between batches of prepared slides.
-        await nextTick()
-        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        loaded = true
+        ready.add(idx)
+        schedule()
       }).catch(error => console.error('Failed to prepare overview slide', idx + 1, error)).finally(() => {
         pending.delete(idx)
         // A failed load should retry on the next visibility change, not spin.
-        if (rendered.value.has(idx) || !nearby.has(idx) || version !== generation)
+        if (loaded || !nearby.has(idx) || version !== generation)
           pump()
       })
     }
@@ -136,12 +182,15 @@ export function useLiveSlidePreviews(
   watch(slides, () => {
     generation++
     rendered.value = new Set()
+    ready.clear()
     recent = []
     pump()
   })
 
   onScopeDispose(() => {
     disposed = true
+    if (frame)
+      cancelAnimationFrame(frame)
     observer?.disconnect()
     visibleObserver?.disconnect()
   })

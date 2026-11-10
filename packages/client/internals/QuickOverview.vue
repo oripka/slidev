@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ClicksContext, SlideRoute } from '@slidev/types'
 import { useEventListener } from '@vueuse/core'
-import { computed, nextTick, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, ref, shallowRef, watch, watchEffect } from 'vue'
 import { createFixedClicks } from '../composables/useClicks'
 import { useLiveSlidePreviews } from '../composables/useLiveSlidePreviews'
 import { useNav } from '../composables/useNav'
@@ -20,7 +20,6 @@ import SlideWrapper from './SlideWrapper.vue'
 
 const nav = useNav()
 const { currentSlideNo, go: goSlide, slides } = nav
-const overviewSlideRefs: HTMLElement[] = []
 const overviewElement = ref<HTMLElement | null>(null)
 const hasOpened = ref(false)
 const { register, rendered } = useLiveSlidePreviews(slides, overviewElement, showOverview)
@@ -47,12 +46,6 @@ function focus(page: number) {
   return false
 }
 
-function scrollToOverviewPage(behavior: ScrollBehavior = 'smooth') {
-  const el = overviewSlideRefs[currentOverviewPage.value - 1]
-  if (el)
-    el.scrollIntoView({ behavior, block: 'center', inline: 'center' })
-}
-
 const xs = breakpoints.smaller('xs')
 const sm = breakpoints.smaller('sm')
 
@@ -66,9 +59,68 @@ const cardWidth = computed(() => {
   return 300
 })
 
+// The grid is windowed: only the rows around the viewport exist in the DOM,
+// so opening and scrolling cost the same for forty slides and for a thousand.
+// That needs fixed geometry, hence explicit columns and a fixed row height.
+const paddingTop = 5 * 16
+const rowGap = 16
+const overscan = 1000 // keeps the 800px preload margin of the previews inside the window
+const clientWidth = ref(0)
+const scrollTop = ref(0)
+
 const rowCount = computed(() => {
-  return Math.max(1, Math.floor((windowSize.width.value - padding + gap) / (cardWidth.value + gap)))
+  const width = clientWidth.value || windowSize.width.value
+  return Math.max(1, Math.floor((width - padding + gap) / (cardWidth.value + gap)))
 })
+const cardHeight = computed(() => cardWidth.value / slideAspect.value + 2)
+const rowHeight = computed(() => cardHeight.value + rowGap)
+const totalRows = computed(() => Math.ceil(slides.value.length / rowCount.value))
+const totalHeight = computed(() => Math.max(0, totalRows.value * rowHeight.value - rowGap))
+
+const rowRange = shallowRef({ start: 0, end: 0 })
+function updateRowRange() {
+  const top = scrollTop.value - paddingTop
+  const start = Math.max(0, Math.floor((top - overscan) / rowHeight.value))
+  const end = Math.max(start, Math.min(totalRows.value - 1, Math.floor((top + windowSize.height.value + overscan) / rowHeight.value)))
+  if (start !== rowRange.value.start || end !== rowRange.value.end)
+    rowRange.value = { start, end }
+}
+watch([scrollTop, rowHeight, totalRows, () => windowSize.height.value], updateRowRange, { immediate: true })
+
+const windowSlides = computed(() => {
+  const list = slides.value
+  const from = rowRange.value.start * rowCount.value
+  const to = Math.min(list.length, (rowRange.value.end + 1) * rowCount.value)
+  const items: { idx: number, route: SlideRoute }[] = []
+  for (let idx = from; idx < to; idx++)
+    items.push({ idx, route: list[idx] })
+  return items
+})
+
+function onScroll() {
+  scrollTop.value = overviewElement.value?.scrollTop ?? 0
+}
+
+function measure() {
+  const el = overviewElement.value
+  if (el && el.clientWidth)
+    clientWidth.value = el.clientWidth
+}
+
+function pageScrollTop(page: number) {
+  const row = Math.floor(Math.max(0, page - 1) / rowCount.value)
+  const viewport = overviewElement.value?.clientHeight || windowSize.height.value
+  const max = Math.max(0, totalHeight.value + paddingTop * 2 - viewport)
+  return Math.min(max, Math.max(0, paddingTop + row * rowHeight.value + cardHeight.value / 2 - viewport / 2))
+}
+
+function scrollToOverviewPage(behavior: ScrollBehavior = 'smooth') {
+  const top = pageScrollTop(currentOverviewPage.value)
+  // Build the rows at the target before the first paint there.
+  if (behavior !== 'smooth')
+    scrollTop.value = top
+  overviewElement.value?.scrollTo({ top, behavior })
+}
 
 const keyboardBuffer = ref<string>('')
 const slidesOverviewHref = computed(() => {
@@ -146,10 +198,21 @@ watchEffect(() => {
 watch(showOverview, async (show) => {
   if (!show)
     return
+  // Window the rows around the current slide before the overlay mounts
+  scrollTop.value = pageScrollTop(currentOverviewPage.value)
   hasOpened.value = true
   await nextTick()
+  measure()
   scrollToOverviewPage('auto')
 }, { immediate: true })
+
+watch([rowCount, rowHeight, () => windowSize.width.value], async () => {
+  if (!showOverview.value)
+    return
+  await nextTick()
+  measure()
+  scrollToOverviewPage('auto')
+})
 
 watch(currentOverviewPage, async () => {
   if (!showOverview.value)
@@ -162,84 +225,87 @@ watch(currentOverviewPage, async () => {
 <template>
   <Transition
     enter-active-class="duration-150 ease-out"
-    enter-from-class="opacity-0 scale-102 !backdrop-blur-0px"
+    enter-from-class="opacity-0 scale-102"
     leave-active-class="duration-200 ease-in"
-    leave-to-class="opacity-0 scale-102 !backdrop-blur-0px"
+    leave-to-class="opacity-0 scale-102"
   >
     <div
       v-if="hasOpened"
       v-show="showOverview"
       ref="overviewElement"
-      class="fixed left-0 right-0 top-0 h-[calc(var(--vh,1vh)*100)] z-modal bg-main !bg-opacity-75 p-16 py-20 overflow-y-auto backdrop-blur-5px select-none"
+      class="slidev-quick-overview fixed left-0 right-0 top-0 h-[calc(var(--vh,1vh)*100)] z-modal bg-main p-16 py-20 overflow-y-auto select-none"
       @click="close"
+      @scroll.passive="onScroll"
     >
-      <div
-        class="grid gap-y-4 gap-x-8 w-full"
-        :style="`grid-template-columns: repeat(auto-fit,minmax(${cardWidth}px,1fr))`"
-      >
+      <div class="relative w-full" :style="{ height: `${totalHeight}px` }">
         <div
-          v-for="(route, idx) of slides"
-          :key="route.no"
-          :ref="el => { overviewSlideRefs[idx] = el as HTMLElement; register(idx, el as HTMLElement) }"
-          class="relative"
-          :style="{ minHeight: `${cardWidth / slideAspect + 2}px` }"
+          class="grid gap-y-4 gap-x-8 w-full absolute left-0"
+          :style="{ top: `${rowRange.start * rowHeight}px`, gridTemplateColumns: `repeat(${rowCount}, minmax(0, 1fr))` }"
         >
           <div
-            class="inline-block border rounded overflow-hidden bg-main hover:border-primary transition"
-            :style="{ width: `${cardWidth + 2}px`, height: `${cardWidth / slideAspect + 2}px` }"
-            :class="focus(idx + 1) ? 'border-primary ring-2 ring-primary ring-op35 shadow-lg' : 'border-main'"
-            @click="go(route.no)"
-            @contextmenu="openSlideStatusMenu($event, route)"
+            v-for="{ route, idx } of windowSlides"
+            :key="route.no"
+            :ref="el => register(idx, el as HTMLElement)"
+            class="relative"
+            :style="{ height: `${cardHeight}px` }"
           >
             <div
-              v-if="isSlideSkipped(route) || isSlidePrintHidden(route) || isSlideSolution(route)"
-              class="absolute left-2 top-2 z-1 flex gap-1 text-[10px] font-bold uppercase tracking-wide pointer-events-none"
+              class="slidev-quick-overview-card block border rounded overflow-hidden bg-main hover:border-primary transition"
+              :style="{ width: `${cardWidth + 2}px`, height: `${cardHeight}px` }"
+              :class="focus(idx + 1) ? 'border-primary ring-2 ring-primary ring-op35 shadow-lg' : 'border-main'"
+              @click="go(route.no)"
+              @contextmenu="openSlideStatusMenu($event, route)"
             >
-              <span
-                v-if="isSlideSkipped(route)"
-                class="rounded bg-amber-500 text-black px-1.5 py-0.5 dark:bg-amber-400 dark:text-black"
+              <div
+                v-if="isSlideSkipped(route) || isSlidePrintHidden(route) || isSlideSolution(route)"
+                class="absolute left-2 top-2 z-1 flex gap-1 text-[10px] font-bold uppercase tracking-wide pointer-events-none"
               >
-                Skip
-              </span>
-              <span
-                v-if="isSlidePrintHidden(route)"
-                class="rounded bg-sky-600 text-white px-1.5 py-0.5 dark:bg-sky-400 dark:text-black"
+                <span
+                  v-if="isSlideSkipped(route)"
+                  class="rounded bg-amber-500 text-black px-1.5 py-0.5 dark:bg-amber-400 dark:text-black"
+                >
+                  Skip
+                </span>
+                <span
+                  v-if="isSlidePrintHidden(route)"
+                  class="rounded bg-sky-600 text-white px-1.5 py-0.5 dark:bg-sky-400 dark:text-black"
+                >
+                  No PDF
+                </span>
+                <span
+                  v-if="isSlideSolution(route)"
+                  class="rounded bg-emerald-600 text-white px-1.5 py-0.5 dark:bg-emerald-400 dark:text-black"
+                >
+                  Solution
+                </span>
+              </div>
+              <SlideContainer
+                v-if="rendered.has(idx)"
+                :key="route.no"
+                :no="route.no"
+                :width="cardWidth"
+                class="pointer-events-none"
               >
-                No PDF
-              </span>
-              <span
-                v-if="isSlideSolution(route)"
-                class="rounded bg-emerald-600 text-white px-1.5 py-0.5 dark:bg-emerald-400 dark:text-black"
-              >
-                Solution
+                <SlideWrapper
+                  :clicks-context="getClicksContext(route)"
+                  :route="route"
+                  render-context="overview"
+                />
+                <DrawingPreview :page="route.no" />
+              </SlideContainer>
+            </div>
+            <div
+              class="absolute top-0"
+              :style="`left: ${cardWidth + 5}px`"
+            >
+              <template v-if="keyboardBuffer && String(idx + 1).startsWith(keyboardBuffer)">
+                <span class="text-green font-bold">{{ keyboardBuffer }}</span>
+                <span class="opacity-50">{{ String(idx + 1).slice(keyboardBuffer.length) }}</span>
+              </template>
+              <span v-else class="opacity-50">
+                {{ idx + 1 }}
               </span>
             </div>
-            <SlideContainer
-              v-if="rendered.has(idx)"
-              :key="route.no"
-              :no="route.no"
-              :width="cardWidth"
-              class="pointer-events-none"
-            >
-              <SlideWrapper
-                :clicks-context="getClicksContext(route)"
-                :route="route"
-                render-context="overview"
-              />
-              <DrawingPreview :page="route.no" />
-            </SlideContainer>
-          </div>
-          <div
-            class="absolute top-0"
-            :style="`left: ${cardWidth + 5}px`"
-          >
-            <template v-if="keyboardBuffer && String(idx + 1).startsWith(keyboardBuffer)">
-              <span class="text-green font-bold">{{ keyboardBuffer }}</span>
-              <span class="opacity-50">{{ String(idx + 1).slice(keyboardBuffer.length) }}</span>
-            </template>
-            <span v-else class="opacity-50">
-              {{ idx + 1 }}
-            </span>
           </div>
         </div>
       </div>
@@ -273,3 +339,22 @@ watch(currentOverviewPage, async () => {
     </IconButton>
   </div>
 </template>
+
+<style>
+/* Each card is a fixed-size box: its slide never affects layout or paint outside. */
+.slidev-quick-overview-card {
+  contain: strict;
+}
+
+/* Thumbnails show the final state. Looping or entrance animations in dozens of
+   live slides only cost frames here; zero durations keep the end states. */
+.slidev-quick-overview-card .slidev-slide-content *,
+.slidev-quick-overview-card .slidev-slide-content *::before,
+.slidev-quick-overview-card .slidev-slide-content *::after {
+  animation-duration: 0s !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+  transition-delay: 0s !important;
+}
+</style>

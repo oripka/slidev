@@ -47,6 +47,11 @@ declare module '#slidev/slides' {
   export { slides }
 }
 
+declare module '#slidev/notes' {
+  /** `[note, noteHTML]` per slide; filled in dev only, where the slide index ships without notes */
+  export const notes: [note: string, noteHTML: string][]
+}
+
 declare module '#slidev/title-renderer' {
   import type { ComponentOptions } from 'vue'
 

@@ -9,7 +9,7 @@ import { templateMonacoTypes } from './monaco-types'
 import { templateNavControls } from './nav-controls'
 import { templateSetups } from './setups'
 import { templateSlides } from './slides'
-import { templateTitleRenderer, templateTitleRendererMd } from './titles'
+import { templateTitleRenderer, templateTitleRendererMd, templateTitles } from './titles'
 
 export const templates = [
   templateMonacoTypes,
@@ -25,6 +25,7 @@ export const templates = [
   templateLayouts,
   templateTitleRenderer,
   templateTitleRendererMd,
+  templateTitles,
   ...templateSetups,
 
   // Deprecated

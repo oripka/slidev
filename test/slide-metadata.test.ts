@@ -34,13 +34,16 @@ describe('compact startup metadata', () => {
     const dev = await generate(options)
     expect(dev).toContain('import { metas } from \'/@slidev/metadata\'')
     expect(dev).not.toContain('/frontmatter')
-    expect(dev).toContain('meta: metas[1009]')
+    expect(dev).toContain('() => import(\'/@slidev/slides/1010/md\')')
+    expect(dev).toContain('meta: metas[idx]')
+    // One loader for all slides instead of one block of code per slide
+    expect(dev.match(/defineAsyncComponent\(/g)).toHaveLength(1)
     const build = await generate({ ...options, mode: 'build' })
     expect(build).toContain('/1010/frontmatter')
     expect(build).not.toContain('/@slidev/metadata')
   })
 
-  it('omits source bodies at startup but retains notes and lazily hydrates loaded slides', async () => {
+  it('omits source bodies and notes at startup, serves notes separately and lazily hydrates loaded slides', async () => {
     const options = {
       mode: 'dev',
       withoutNotes: false,
@@ -52,8 +55,11 @@ describe('compact startup metadata', () => {
     const { code: metadata } = await load('/@slidev/metadata')
     expect(metadata).not.toContain('RAW_SOURCE')
     expect(metadata).not.toContain('COMPILED_CONTENT')
-    expect(metadata).toContain('Speaker note')
+    expect(metadata).not.toContain('Speaker note')
     expect(metadata).toContain('"preload":true')
+    const { code: notes } = await load('/@slidev/notes')
+    expect(notes).toContain('Speaker note')
+    expect(notes).not.toContain('RAW_SOURCE')
     const individual = await load('/tmp/example.md__slidev_1.frontmatter')
     expect(individual.code).toContain('RAW_SOURCE')
     expect(individual.code).toContain('updateSlideMetadata(meta,')

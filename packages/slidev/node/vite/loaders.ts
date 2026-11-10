@@ -17,8 +17,8 @@ import { templates } from '../virtual'
 import { templateConfigs } from '../virtual/configs'
 import { templateMonacoRunDeps } from '../virtual/monaco-deps'
 import { templateMonacoTypes } from '../virtual/monaco-types'
-import { templateSlides, VIRTUAL_SLIDE_METADATA, VIRTUAL_SLIDE_PREFIX } from '../virtual/slides'
-import { templateTitleRendererMd } from '../virtual/titles'
+import { templateSlides, VIRTUAL_SLIDE_METADATA, VIRTUAL_SLIDE_NOTES, VIRTUAL_SLIDE_PREFIX } from '../virtual/slides'
+import { templateTitleRendererMd, templateTitles } from '../virtual/titles'
 import { regexSlideFacadeId, regexSlideReqPath, regexSlideSourceId } from './common'
 
 const RE_WORD_CHARS_ONLY = /^[\w-]+$/
@@ -189,9 +189,12 @@ export function createSlidesLoader(
     }
   }
 
-  function compactMetadata(slide: SlideInfo, idx: number, defaults = data.headmatter.defaults) {
+  // The slide index is loaded on every page start. Speaker notes are most of
+  // its weight in a large deck and no slide needs them to render, so the index
+  // can leave them out (`notes: false`); they follow in VIRTUAL_SLIDE_NOTES.
+  function compactMetadata(slide: SlideInfo, idx: number, defaults = data.headmatter.defaults, notes = true) {
     return {
-      ...withRenderedNote(slide),
+      ...(notes ? withRenderedNote(slide) : { ...slide, note: undefined, noteHTML: undefined }),
       raw: '',
       content: '',
       frontmatterRaw: '',
@@ -450,12 +453,16 @@ export function createSlidesLoader(
 
       // Keep future page loads fresh without re-sending the entire index for a
       // single-slide edit. Existing tabs receive the targeted events above.
-      const metadataModule = ctx.server.moduleGraph.getModuleById(VIRTUAL_SLIDE_METADATA)
-      if (metadataModule)
-        ctx.server.moduleGraph.invalidateModule(metadataModule)
+      for (const id of [VIRTUAL_SLIDE_METADATA, VIRTUAL_SLIDE_NOTES]) {
+        const module = ctx.server.moduleGraph.getModuleById(id)
+        if (module)
+          ctx.server.moduleGraph.invalidateModule(module)
+      }
 
-      if (hmrSlidesIndexes.size > 0)
+      if (hmrSlidesIndexes.size > 0) {
         moduleIds.add(templateTitleRendererMd.id)
+        moduleIds.add(templateTitles.id)
+      }
 
       for (const idx of hmrSlidesIndexes) {
         moduleIds.add(sourceIds.frontmatter[idx])
@@ -509,7 +516,7 @@ export function createSlidesLoader(
       if (id === VIRTUAL_SLIDE_METADATA) {
         const code = [
           `import { createSlideMetadata, updateSlideMetadata } from '@slidev/client/logic/slide-metadata.ts'`,
-          `export const seeds = ${JSON.stringify(data.slides.map((slide, idx) => compactMetadata(slide, idx)))}`,
+          `export const seeds = ${JSON.stringify(data.slides.map((slide, idx) => compactMetadata(slide, idx, undefined, false)))}`,
           'export const metas = seeds.map(createSlideMetadata)',
           'if (import.meta.hot) {',
           '  import.meta.hot.on("slidev:update-slide", ({ no, metadata }) => {',
@@ -524,6 +531,14 @@ export function createSlidesLoader(
           '}',
         ].join('\n')
         return { code, map: { mappings: '' } }
+      }
+      if (id === VIRTUAL_SLIDE_NOTES) {
+        // [note, noteHTML] per slide, for the views that show the notes of
+        // slides that are not loaded (notes, overview, print, handout).
+        const notes = mode === 'dev'
+          ? data.slides.map(slide => [withoutNotes ? '' : slide.note ?? '', renderNote(slide.note)])
+          : []
+        return { code: `export const notes = ${JSON.stringify(notes)}`, map: { mappings: '' } }
       }
       const template = templates.find(i => i.id === id)
       if (template) {
@@ -577,7 +592,11 @@ export function createSlidesLoader(
                 `import { updateSlideMetadata } from '@slidev/client/logic/slide-metadata.ts'`,
                 `export const frontmatterData = ${JSON.stringify(fontmatter)}`,
                 `export const meta = metas[${idx}]`,
+                // Notes and raw source are prose, not class names: keep them
+                // out of the UnoCSS token set (the slide itself is extracted).
+                '// @unocss-skip-start',
                 `updateSlideMetadata(meta, ${JSON.stringify({ ...slideBase, frontmatter: fontmatter, filepath: slide.source.filepath, start: slide.source.start, id: idx, no: +no })})`,
+                '// @unocss-skip-end',
                 'export const frontmatter = meta.slide.frontmatter',
                 'export default frontmatter',
                 'if (import.meta.hot) import.meta.hot.accept()',
