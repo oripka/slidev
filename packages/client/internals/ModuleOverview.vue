@@ -1,10 +1,17 @@
 <script setup lang="ts">
+import type { ClicksContext, SlideRoute } from '@slidev/types'
 import TitleRenderer from '#slidev/title-renderer'
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useLocalStorage } from '@vueuse/core'
 import { computed, nextTick, ref, watch } from 'vue'
+import { createFixedClicks } from '../composables/useClicks'
+import { useLiveSlidePreviews } from '../composables/useLiveSlidePreviews'
 import { useNav } from '../composables/useNav'
+import { CLICKS_MAX } from '../constants'
+import { slideAspect } from '../env'
 import { fallbackName, getSlideModules, isChapterSlide, renderableTitle } from '../logic/modules'
 import { showModuleOverview } from '../state'
+import SlideContainer from './SlideContainer.vue'
+import SlideWrapper from './SlideWrapper.vue'
 
 const RE_MODULE_DIGIT = /^[1-9]$/
 
@@ -23,6 +30,37 @@ const moduleRefs = ref<HTMLElement[]>([])
 const slideRefs = ref<HTMLElement[]>([])
 
 const activeModule = computed(() => modules.value[selectedModule.value])
+
+// Right pane: slide titles as a list, or the slides themselves as thumbnails (key: v)
+const view = useLocalStorage<'list' | 'grid'>('slidev-module-overview-view', 'list')
+const THUMB_WIDTH = 212
+const THUMB_GAP = 14
+const thumbHeight = computed(() => THUMB_WIDTH / slideAspect.value)
+const slidesPane = ref<HTMLElement | null>(null)
+const activeSlides = computed<SlideRoute[]>(() => activeModule.value?.slides ?? [])
+const previewsOn = computed(() => showModuleOverview.value && view.value === 'grid')
+const { register, rendered } = useLiveSlidePreviews(activeSlides, slidesPane, previewsOn)
+const clicksContexts = new WeakMap<SlideRoute, ClicksContext>()
+function getClicksContext(route: SlideRoute) {
+  if (!clicksContexts.has(route))
+    clicksContexts.set(route, createFixedClicks(route, CLICKS_MAX))
+  return clicksContexts.get(route)!
+}
+function setCard(index: number, el: unknown) {
+  const node = el instanceof HTMLElement ? el : null
+  if (node)
+    slideRefs.value[index] = node
+  register(index, node)
+}
+// Thumbnails per row, for arrow-key movement in the grid
+function gridColumns() {
+  const width = (slidesPane.value?.clientWidth ?? 0) - 24
+  return Math.max(1, Math.floor((width + THUMB_GAP) / (THUMB_WIDTH + THUMB_GAP)))
+}
+function toggleView() {
+  view.value = view.value === 'list' ? 'grid' : 'list'
+  scrollSelected()
+}
 
 function progress(index: number) {
   const m = modules.value[index]
@@ -66,32 +104,52 @@ watch(showModuleOverview, (show) => {
     moduleRefs.value[selectedModule.value]?.scrollIntoView({ block: 'center' })
     slideRefs.value[selectedSlide.value]?.scrollIntoView({ block: 'center' })
   })
-})
+}, { immediate: true })
 
 useEventListener('keydown', (e: KeyboardEvent) => {
   if (!showModuleOverview.value)
     return
   const m = activeModule.value
+  const last = (m?.slides.length ?? 1) - 1
+  // In the thumbnail grid the arrows move in two dimensions
+  const inGrid = pane.value === 'slides' && view.value === 'grid'
+  const step = inGrid ? gridColumns() : 1
   let handled = true
   switch (e.key) {
     case 'ArrowDown':
       if (pane.value === 'modules')
         selectModule(selectedModule.value + 1)
       else if (m)
-        selectedSlide.value = Math.min(m.slides.length - 1, selectedSlide.value + 1)
+        selectedSlide.value = Math.min(last, selectedSlide.value + step)
       break
     case 'ArrowUp':
       if (pane.value === 'modules')
         selectModule(selectedModule.value - 1)
       else
-        selectedSlide.value = Math.max(0, selectedSlide.value - 1)
+        selectedSlide.value = Math.max(0, selectedSlide.value - step)
       break
     case 'ArrowRight':
+      if (inGrid)
+        selectedSlide.value = Math.min(last, selectedSlide.value + 1)
+      else
+        pane.value = 'slides'
+      break
     case 'Tab':
-      pane.value = 'slides'
+      pane.value = pane.value === 'modules' ? 'slides' : 'modules'
       break
     case 'ArrowLeft':
-      pane.value = 'modules'
+      // The first thumbnail of a row leads back to the module list
+      if (inGrid && selectedSlide.value % step !== 0)
+        selectedSlide.value -= 1
+      else
+        pane.value = 'modules'
+      break
+    case 'v':
+    case 'V':
+      if (e.metaKey || e.ctrlKey || e.altKey)
+        handled = false
+      else
+        toggleView()
       break
     case 'Home':
       pane.value === 'modules' ? selectModule(0) : (selectedSlide.value = 0)
@@ -144,6 +202,14 @@ useEventListener('keydown', (e: KeyboardEvent) => {
             {{ modules.length }} modules · {{ slides.length }} slides
           </div>
           <div class="flex-auto" />
+          <div class="mo-view" role="group" aria-label="Slide view">
+            <button :class="{ on: view === 'list' }" title="Slide titles (v)" @click="view = 'list'">
+              <div class="i-carbon:list" /> Titles
+            </button>
+            <button :class="{ on: view === 'grid' }" title="Slide thumbnails (v)" @click="view = 'grid'">
+              <div class="i-carbon:grid" /> Slides
+            </button>
+          </div>
           <button class="slidev-icon-btn" title="Close (Esc)" @click="close">
             <div class="i-carbon:close" />
           </button>
@@ -182,7 +248,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
           </ol>
 
           <!-- Slides of the selected module -->
-          <div v-if="activeModule" class="mo-scroll mo-slides">
+          <div v-if="activeModule" ref="slidesPane" class="mo-scroll mo-slides">
             <div class="mo-slides-head">
               <span class="mo-slides-num">{{ String(selectedModule + 1).padStart(2, '0') }}</span>
               <TitleRenderer v-if="activeModule.titleNo" class="mo-slides-title" :no="activeModule.titleNo" />
@@ -192,7 +258,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
                 Start <div class="i-carbon:arrow-right" />
               </button>
             </div>
-            <ul class="m-0 p-0 list-none">
+            <ul v-if="view === 'list'" class="m-0 p-0 list-none">
               <li
                 v-for="(s, j) in activeModule.slides"
                 :key="s.no"
@@ -211,6 +277,37 @@ useEventListener('keydown', (e: KeyboardEvent) => {
                 <span v-if="s.no === currentSlideNo" class="slide-here">current</span>
               </li>
             </ul>
+            <div v-else class="mo-grid" :style="{ gridTemplateColumns: `repeat(auto-fill, ${THUMB_WIDTH}px)`, gap: `${THUMB_GAP}px` }">
+              <div
+                v-for="(s, j) in activeModule.slides"
+                :key="s.no"
+                :ref="el => setCard(j, el)"
+                class="slide-card"
+                :class="{
+                  'is-chapter': isChapterSlide(s),
+                  'is-current': s.no === currentSlideNo,
+                  'is-focused': pane === 'slides' && j === selectedSlide,
+                }"
+                @click="go(s.no)"
+              >
+                <div class="slide-thumb" :style="{ height: `${thumbHeight}px` }">
+                  <SlideContainer
+                    v-if="rendered.has(j)"
+                    :key="s.no"
+                    :no="s.no"
+                    :width="THUMB_WIDTH"
+                    class="pointer-events-none"
+                  >
+                    <SlideWrapper :clicks-context="getClicksContext(s)" :route="s" render-context="overview" />
+                  </SlideContainer>
+                </div>
+                <div class="slide-cap">
+                  <span class="slide-no">{{ s.no }}</span>
+                  <TitleRenderer v-if="renderableTitle(s)" class="slide-title" :no="s.no" />
+                  <span v-else class="slide-title">{{ fallbackName(s) }}</span>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -218,6 +315,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
           <span><kbd>↑</kbd><kbd>↓</kbd> select</span>
           <span><kbd>←</kbd><kbd>→</kbd> modules / slides</span>
           <span><kbd>1</kbd>–<kbd>9</kbd> module</span>
+          <span><kbd>v</kbd> titles / slides</span>
           <span><kbd>Enter</kbd> go</span>
           <span><kbd>Esc</kbd> close</span>
         </footer>
@@ -236,9 +334,9 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   height: min(880px, 90vh);
   display: grid;
   grid-template-rows: max-content minmax(0, 1fr) max-content;
-  border-radius: 14px;
+  border-radius: var(--radius-14, 14px);
   border: 1px solid var(--mo-line);
-  box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.55);
+  box-shadow: var(--design-shadow, 0 30px 80px -20px rgb(0 0 0 / 0.55));
   overflow: hidden;
 }
 .mo-head {
@@ -282,7 +380,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   background: transparent;
 }
 .mo-scroll::-webkit-scrollbar-thumb {
-  border-radius: 6px;
+  border-radius: var(--radius-6, 6px);
   background: transparent;
 }
 .mo-scroll:hover::-webkit-scrollbar-thumb {
@@ -303,7 +401,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   gap: 0.9rem;
   padding: 0.7rem 2.6rem 0.7rem 0.9rem;
   margin-bottom: 2px;
-  border-radius: 10px;
+  border-radius: var(--radius-10, 10px);
   cursor: pointer;
 }
 .mod-item:hover {
@@ -319,7 +417,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   top: 0.6rem;
   bottom: 0.6rem;
   width: 3px;
-  border-radius: 3px;
+  border-radius: var(--radius-3, 3px);
   background: var(--mo-accent);
 }
 .mod-num {
@@ -365,7 +463,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   display: block;
   height: 3px;
   margin-top: 0.35rem;
-  border-radius: 3px;
+  border-radius: var(--radius-3, 3px);
   background: var(--mo-line);
   overflow: hidden;
 }
@@ -383,7 +481,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   place-items: center;
   width: 2rem;
   height: 2rem;
-  border-radius: 8px;
+  border-radius: var(--radius-8, 8px);
   opacity: 0;
 }
 .mod-item:hover .mod-go,
@@ -438,7 +536,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   align-items: center;
   gap: 0.35rem;
   padding: 0.3rem 0.8rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 999px);
   font-size: 0.85rem;
   font-weight: 600;
   color: var(--mo-accent);
@@ -452,7 +550,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   align-items: center;
   gap: 0.9rem;
   padding: 0.5rem 0.75rem;
-  border-radius: 8px;
+  border-radius: var(--radius-8, 8px);
   cursor: pointer;
   font-size: 0.98rem;
 }
@@ -500,7 +598,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
   text-transform: uppercase;
   letter-spacing: 0.06em;
   padding: 0.1rem 0.5rem;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 999px);
   color: var(--mo-accent);
   background: color-mix(in srgb, var(--mo-accent) 14%, transparent);
 }
@@ -524,7 +622,7 @@ kbd {
   font-size: 0.78rem;
   border: 1px solid var(--mo-line);
   border-bottom-width: 2px;
-  border-radius: 5px;
+  border-radius: var(--radius-4, 5px);
 }
 </style>
 
@@ -542,5 +640,91 @@ html.dark .mo-panel {
   .mo-foot {
     display: none;
   }
+}
+
+/* Titles / Slides switch */
+.mo-view {
+  display: inline-flex;
+  border: 1px solid var(--mo-line);
+  border-radius: var(--radius-8, 8px);
+  overflow: hidden;
+  font-size: 0.85rem;
+}
+.mo-view button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.3rem 0.7rem;
+  opacity: 0.6;
+}
+.mo-view button + button {
+  border-left: 1px solid var(--mo-line);
+}
+.mo-view button:hover {
+  opacity: 1;
+}
+.mo-view button.on {
+  opacity: 1;
+  font-weight: 600;
+  color: var(--mo-accent);
+  background: color-mix(in srgb, var(--mo-accent) 12%, transparent);
+}
+
+/* Thumbnail grid */
+.mo-grid {
+  display: grid;
+  justify-content: start;
+  padding: 0.75rem 0.25rem 1rem;
+}
+.slide-card {
+  cursor: pointer;
+  min-width: 0;
+}
+.slide-thumb {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--mo-line);
+  border-radius: var(--radius-6, 6px);
+  background: var(--mo-soft);
+}
+.slide-card:hover .slide-thumb {
+  border-color: color-mix(in srgb, var(--mo-accent) 55%, transparent);
+}
+.slide-card.is-current .slide-thumb {
+  border-color: var(--mo-accent);
+}
+.slide-card.is-focused .slide-thumb {
+  border-color: var(--mo-accent);
+  box-shadow: 0 0 0 2px var(--mo-accent);
+}
+.slide-cap {
+  display: flex;
+  align-items: baseline;
+  gap: 0.45rem;
+  padding: 0.35rem 0.1rem 0;
+  font-size: 0.8rem;
+  line-height: 1.25;
+}
+.slide-cap .slide-no {
+  width: auto;
+}
+.slide-cap .slide-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.85;
+}
+.slide-card.is-chapter .slide-title {
+  font-weight: 700;
+  opacity: 1;
+}
+.slide-card.is-current .slide-title {
+  color: var(--mo-accent);
+  opacity: 1;
+}
+.slide-cap .slide-title :deep(p) {
+  margin: 0;
+  display: inline;
 }
 </style>

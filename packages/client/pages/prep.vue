@@ -684,7 +684,7 @@ html.dark .prep-root {
   place-items: center;
   width: 34px;
   height: 34px;
-  border-radius: 10px;
+  border-radius: var(--radius-10, 10px);
   font-size: 19px;
   color: #fff;
   background: linear-gradient(135deg, var(--p-accent), var(--p-if-time));
@@ -718,7 +718,7 @@ html.dark .prep-root {
 .prep-budget-delta {
   margin-left: auto;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 999px);
   font-weight: 600;
   color: var(--p-ok);
   background: color-mix(in srgb, var(--p-ok) 14%, transparent);
@@ -732,14 +732,14 @@ html.dark .prep-root {
   display: flex;
   gap: 2px;
   height: 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 999px);
   background: var(--p-raised);
   border: 1px solid var(--p-line);
   overflow: visible;
 }
 .prep-seg {
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 999px);
   transition:
     width 0.3s,
     opacity 0.3s;
@@ -761,7 +761,7 @@ html.dark .prep-root {
   top: -4px;
   bottom: -4px;
   width: 2px;
-  border-radius: 2px;
+  border-radius: var(--radius-2, 2px);
   background: var(--p-text);
 }
 .prep-actions {
@@ -776,7 +776,7 @@ html.dark .prep-root {
   gap: 6px;
   height: 32px;
   padding: 0 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-8, 8px);
   border: 1px solid var(--p-line);
   background: var(--p-surface);
   font-weight: 500;
@@ -802,7 +802,7 @@ html.dark .prep-root {
   display: inline-flex;
   padding: 2px;
   gap: 2px;
-  border-radius: 9px;
+  border-radius: var(--radius-8, 9px);
   border: 1px solid var(--p-line);
   background: var(--p-raised);
 }
@@ -811,7 +811,7 @@ html.dark .prep-root {
   height: 26px;
   padding: 0 10px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--radius-6, 7px);
   background: transparent;
   font-size: 13px;
   color: var(--p-dim);
@@ -820,7 +820,7 @@ html.dark .prep-root {
 .prep-filter button.active {
   color: var(--p-text);
   background: var(--p-surface);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.15);
+  box-shadow: var(--design-shadow, 0 1px 2px rgba(15, 23, 42, 0.15));
 }
 
 /* Outline */
@@ -854,7 +854,7 @@ html.dark .prep-root {
   width: 100%;
   padding: 7px 6px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-8, 8px);
   background: transparent;
   text-align: left;
   font-weight: 600;
@@ -891,7 +891,7 @@ html.dark .prep-root {
   display: inline-block;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: var(--radius-round, 50%);
   margin-left: 4px;
 }
 .prep-dot.prep-m-ok {
@@ -918,7 +918,7 @@ html.dark .prep-root {
   gap: 8px;
   padding: 5px 8px;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--radius-6, 7px);
   background: transparent;
   text-align: left;
   font-size: 13px;
@@ -956,7 +956,7 @@ html.dark .prep-root {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--radius-round, 50%);
   background: var(--p-tier);
 }
 .prep-s-core {
@@ -977,9 +977,9 @@ html.dark .prep-root {
 .prep-issues {
   margin-top: 14px;
   padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--p-shaky) 40%, transparent);
-  background: color-mix(in srgb, var(--p-shaky) 8%, transparent);
+  border-radius: var(--radius-10, 10px);
+  border: 1px solid var(--design-card-border, color-mix(in srgb, var(--p-shaky) 40%, transparent));
+  background: var(--design-card-fill, color-mix(in srgb, var(--p-shaky) 8%, transparent));
   font-size: 12px;
 }
 .prep-issues p {
@@ -1010,10 +1010,10 @@ html.dark .prep-root {
   flex: 1;
   min-height: 0;
   display: flex;
-  border-radius: 14px;
+  border-radius: var(--radius-14, 14px);
   overflow: hidden;
   border: 1px solid var(--p-line);
-  box-shadow: var(--p-shadow);
+  box-shadow: var(--design-shadow, var(--p-shadow));
   background: #000;
 }
 .prep-slide {
@@ -1073,7 +1073,7 @@ html.dark .prep-root {
   align-items: center;
   height: 22px;
   padding: 0 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 999px);
   font-size: 12px;
   font-weight: 600;
   color: var(--p-tier);
@@ -1114,7 +1114,7 @@ html.dark .prep-root {
   justify-content: center;
   gap: 6px;
   height: 34px;
-  border-radius: 9px;
+  border-radius: var(--radius-8, 9px);
   border: 1px solid var(--p-line);
   background: var(--p-raised);
   font-weight: 550;
@@ -1135,7 +1135,7 @@ html.dark .prep-root {
 }
 .prep-card {
   padding: 14px 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-12, 12px);
   border: 1px solid var(--p-line);
   background: var(--p-raised);
 }
@@ -1177,8 +1177,8 @@ html.dark .prep-root {
   margin: 2px 0;
 }
 .prep-card-say {
-  border-color: color-mix(in srgb, var(--p-accent) 40%, transparent);
-  background: color-mix(in srgb, var(--p-accent) 8%, var(--p-surface));
+  border-color: var(--design-card-border, color-mix(in srgb, var(--p-accent) 40%, transparent));
+  background: var(--design-card-fill, color-mix(in srgb, var(--p-accent) 8%, var(--p-surface)));
 }
 .prep-card-say h2 {
   color: var(--p-accent);
@@ -1189,15 +1189,15 @@ html.dark .prep-root {
   font-weight: 500;
 }
 .prep-card-watch {
-  border-color: color-mix(in srgb, var(--p-shaky) 40%, transparent);
-  background: color-mix(in srgb, var(--p-shaky) 7%, var(--p-surface));
+  border-color: var(--design-card-border, color-mix(in srgb, var(--p-shaky) 40%, transparent));
+  background: var(--design-card-fill, color-mix(in srgb, var(--p-shaky) 7%, var(--p-surface)));
 }
 .prep-card-watch h2 {
   color: var(--p-shaky);
 }
 .prep-card-lab {
-  border-color: color-mix(in srgb, var(--p-solution) 45%, transparent);
-  background: color-mix(in srgb, var(--p-solution) 7%, var(--p-surface));
+  border-color: var(--design-card-border, color-mix(in srgb, var(--p-solution) 45%, transparent));
+  background: var(--design-card-fill, color-mix(in srgb, var(--p-solution) 7%, var(--p-surface)));
 }
 .prep-card-lab h2 {
   color: var(--p-solution);
@@ -1212,13 +1212,13 @@ html.dark .prep-root {
 .prep-checkpoints li {
   margin: 0;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill, 999px);
   font-size: 12.5px;
   border: 1px solid var(--p-line);
   background: var(--p-surface);
 }
 .prep-qa {
-  border-radius: 8px;
+  border-radius: var(--radius-8, 8px);
 }
 .prep-qa + .prep-qa {
   margin-top: 4px;
@@ -1230,7 +1230,7 @@ html.dark .prep-root {
   width: 100%;
   padding: 5px 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-6, 6px);
   background: transparent;
   text-align: left;
   font-weight: 550;
@@ -1279,7 +1279,7 @@ html.dark .prep-root {
   gap: 6px;
   min-height: 260px;
   padding: 24px;
-  border-radius: 14px;
+  border-radius: var(--radius-14, 14px);
   border: 1px dashed color-mix(in srgb, var(--p-accent) 55%, transparent);
   background:
     radial-gradient(120% 90% at 50% 0%, color-mix(in srgb, var(--p-accent) 16%, transparent), transparent 70%),
@@ -1310,7 +1310,7 @@ html.dark .prep-root {
 }
 .prep-empty {
   padding: 18px;
-  border-radius: 12px;
+  border-radius: var(--radius-12, 12px);
   border: 1px dashed var(--p-line);
   color: var(--p-dim);
   text-align: center;
@@ -1346,10 +1346,10 @@ html.dark .prep-root {
 .prep-help-box {
   width: min(460px, 90vw);
   padding: 20px 24px;
-  border-radius: 14px;
+  border-radius: var(--radius-14, 14px);
   border: 1px solid var(--p-line);
   background: var(--p-surface);
-  box-shadow: var(--p-shadow);
+  box-shadow: var(--design-shadow, var(--p-shadow));
 }
 .prep-help-box h2 {
   margin: 0 0 12px;
