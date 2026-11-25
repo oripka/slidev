@@ -209,6 +209,9 @@ const matched = computed(() => {
   const orphans: PrepOrphan[] = []
   for (const file of prepFiles.value ?? []) {
     const routes = slides.value.filter(route => slideFilepath(route).endsWith(file.deckPath))
+    // A sidecar of a deck file this deck does not include, such as another language
+    if (!routes.length)
+      continue
     const used = new Set<number>()
     const seen = new Map<string, number>()
     for (const entry of file.slides) {
