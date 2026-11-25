@@ -148,6 +148,11 @@ function matchesFilter(route: SlideRoute) {
   return true
 }
 
+// With a filter on, chapters without a matching slide are left out
+const visibleChapters = computed(() => filter.value === 'all'
+  ? chapters.value
+  : chapters.value.filter(chapter => chapter.routes.some(matchesFilter)))
+
 function chapterStats(chapter: Chapter) {
   const presented = chapter.routes.filter(isPresented)
   let ok = 0
@@ -259,8 +264,8 @@ function reveal() {
 function setMark(value: PrepMark | undefined) {
   const route = currentSlideRoute.value
   setPrepMark(route, getPrepMark(route) === value ? undefined : value)
-  // In a rehearsal a verdict closes the slide
-  if (prepRehearsing.value && value && getPrepMark(route) === value)
+  // A verdict closes the slide; clearing a mark stays on it
+  if (value && getPrepMark(route) === value)
     nextSlide()
 }
 
@@ -415,7 +420,7 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
         </select>
       </label>
 
-      <section v-for="chapter in chapters" :key="chapter.id" class="prep-chapter" :class="{ current: chapter === currentChapter }">
+      <section v-for="chapter in visibleChapters" :key="chapter.id" class="prep-chapter" :class="{ current: chapter === currentChapter }">
         <button class="prep-chapter-head" @click="toggleChapter(chapter.id)">
           <div class="i-carbon:chevron-right prep-chevron" :class="{ open: expanded.has(chapter.id) }" />
           <span class="prep-chapter-title">{{ chapter.title }}</span>
@@ -523,11 +528,11 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
       </div>
 
       <div class="prep-marks">
-        <button class="prep-mark prep-m-ok" :class="{ active: mark === 'ok' }" title="I can teach this (1)" @click="setMark('ok')">
+        <button class="prep-mark prep-m-ok" :class="{ active: mark === 'ok' }" title="I can teach this, go to the next slide (1)" @click="setMark('ok')">
           <div class="i-carbon:checkmark-filled" />
           Confident
         </button>
-        <button class="prep-mark prep-m-shaky" :class="{ active: mark === 'shaky' }" title="I need another look (2)" @click="setMark('shaky')">
+        <button class="prep-mark prep-m-shaky" :class="{ active: mark === 'shaky' }" title="I need another look, go to the next slide (2)" @click="setMark('shaky')">
           <div class="i-carbon:warning-alt-filled" />
           Shaky
         </button>
@@ -644,7 +649,7 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
           <dt>P</dt><dd>Back to the slides, and from there into preparation</dd>
           <dt>R</dt><dd>Rehearsal on or off</dd>
           <dt>Enter</dt><dd>Reveal the material in a rehearsal</dd>
-          <dt>1 · 2 · 0</dt><dd>Confident, shaky, clear the mark</dd>
+          <dt>1 · 2 · 0</dt><dd>Confident or shaky and on to the next slide; 0 clears the mark</dd>
           <dt>N</dt><dd>Next shaky slide (next open or new one with the filter "Open" or "New")</dd>
           <dt>T</dt><dd>Delivery level: full, no extras, core</dd>
           <dt>E</dt><dd>Open the chapter's material in the editor</dd>

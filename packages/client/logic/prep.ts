@@ -372,14 +372,60 @@ const stateUrl = `/__prep/state?deck=${encodeURIComponent(deckId)}`
 let stateLoading: Promise<void> | undefined
 let saveTimer: ReturnType<typeof setTimeout> | undefined
 
+interface PrepState { marks?: Record<string, PrepMark>, times?: Record<string, number> }
+
+/** What the file is known to hold; a save sends only the difference to it */
+let synced: Required<PrepState> = { marks: {}, times: {} }
+/** A dev server that merges patches says so; an older one takes the whole state */
+let mergesPatches = false
+
+function diff<T>(now: Record<string, T>, before: Record<string, T>) {
+  const patch: Record<string, T | null> = {}
+  for (const key of Object.keys(now)) {
+    if (now[key] !== before[key])
+      patch[key] = now[key]
+  }
+  for (const key of Object.keys(before)) {
+    if (!(key in now))
+      patch[key] = null
+  }
+  return patch
+}
+
+function adopt(state: PrepState) {
+  synced = { marks: { ...state.marks }, times: { ...state.times } }
+  if (JSON.stringify(prepMarks.value) !== JSON.stringify(synced.marks))
+    prepMarks.value = { ...synced.marks }
+  if (JSON.stringify(prepTimes.value) !== JSON.stringify(synced.times))
+    prepTimes.value = { ...synced.times }
+}
+
 function saveState() {
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    fetch(stateUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ marks: prepMarks.value, times: prepTimes.value }),
-    }).catch(error => console.error('[Slidev] Failed to save the preparation marks', error))
+  saveTimer = setTimeout(async () => {
+    const marks = diff(prepMarks.value, synced.marks)
+    const times = diff(prepTimes.value, synced.times)
+    if (!Object.keys(marks).length && !Object.keys(times).length)
+      return
+    try {
+      const response = await fetch(stateUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(mergesPatches
+          ? { patch: { marks, times } }
+          : { marks: prepMarks.value, times: prepTimes.value }),
+      })
+      if (!response.ok)
+        throw new Error(await response.text())
+      // The answer is the merged file, with the marks other open pages made
+      if (mergesPatches)
+        adopt(await response.json() as PrepState)
+      else
+        synced = { marks: { ...prepMarks.value }, times: { ...prepTimes.value } }
+    }
+    catch (error) {
+      console.error('[Slidev] Failed to save the preparation marks', error)
+    }
   }, 400)
 }
 
@@ -388,14 +434,18 @@ export function loadPrepState(): Promise<void> {
     .then(async (response) => {
       if (!response.ok || !response.headers.get('content-type')?.includes('json'))
         return
-      const data = await response.json() as { marks?: Record<string, PrepMark>, times?: Record<string, number> }
+      const data = await response.json() as PrepState
+      mergesPatches = response.headers.get('x-prep-state') === 'merge'
       prepStateOnDisk.value = true
       // The file wins; marks made in this browser before there was a file are added to it
       const hadFile = Boolean(data.marks || data.times)
-      prepMarks.value = { ...(hadFile ? {} : prepMarks.value), ...data.marks }
-      prepTimes.value = { ...(hadFile ? {} : prepTimes.value), ...data.times }
-      if (!hadFile && (Object.keys(prepMarks.value).length || Object.keys(prepTimes.value).length))
+      const local = { marks: { ...prepMarks.value }, times: { ...prepTimes.value } }
+      adopt(data)
+      if (!hadFile) {
+        prepMarks.value = local.marks
+        prepTimes.value = local.times
         saveState()
+      }
       watch([prepMarks, prepTimes], saveState)
     })
     .catch(() => {})
