@@ -5,6 +5,7 @@ import { useDrawings } from '../composables/useDrawings'
 import { useNav } from '../composables/useNav'
 import { configs } from '../env'
 import { isColorSchemaConfigured, isDark, toggleDark } from '../logic/dark'
+import { prepDeliveryLevel } from '../logic/prep-session'
 import { activeElement, breakpoints, fullscreen, hasViewerCssFilter, presenterLayout, showEditor, showInfoDialog, showPresenterCursor, toggleModuleOverview, toggleOverview, togglePresenterLayout } from '../state'
 import { downloadPDF } from '../utils'
 import HiddenSlidesChip from './HiddenSlidesChip.vue'
@@ -33,6 +34,7 @@ const {
   total,
   enterPresenter,
   exitPresenter,
+  togglePrep,
 } = useNav()
 const {
   brush,
@@ -130,6 +132,16 @@ if (__SLIDEV_FEATURE_RECORD__)
         </IconButton>
         <IconButton v-if="__SLIDEV_FEATURE_PRESENTER__ && isPresenterAvailable" title="Presenter Mode" @click="enterPresenter">
           <div class="i-carbon:user-speaker" />
+        </IconButton>
+
+        <IconButton
+          v-if="__DEV__ && __SLIDEV_FEATURE_PRESENTER__ && !isPresenter"
+          class="relative"
+          :title="prepDeliveryLevel === 'full' ? 'Preparation mode (P)' : `Preparation mode (P) · delivery level: ${prepDeliveryLevel}`"
+          @click="togglePrep"
+        >
+          <div class="i-carbon:education" />
+          <div v-if="prepDeliveryLevel !== 'full'" w-2 h-2 bg-primary rounded-full absolute top-0.5 right-0.5 />
         </IconButton>
 
         <IconButton

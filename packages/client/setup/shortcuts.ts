@@ -9,9 +9,9 @@ import { downloadPDF } from '../utils'
 import { currentOverviewPage, downOverviewPage, nextOverviewPage, prevOverviewPage, upOverviewPage } from './../logic/overview'
 
 export default function setupShortcuts() {
-  const { go, goFirst, goLast, next, nextSlide, prev, prevSlide, toggleHiddenSlides } = useNav()
+  const { go, goFirst, goLast, next, nextSlide, prev, prevSlide, toggleHiddenSlides, togglePrep } = useNav()
   const { drawingEnabled } = useDrawings()
-  const { escape, space, shift, left, right, up, down, enter, d, g, h, m, o, '`': backtick } = magicKeys
+  const { escape, space, shift, left, right, up, down, enter, d, g, h, m, o, p, '`': backtick } = magicKeys
 
   const context: NavOperations = {
     next,
@@ -62,6 +62,9 @@ export default function setupShortcuts() {
       },
     },
   ]
+
+  if (__DEV__ && __SLIDEV_FEATURE_PRESENTER__)
+    shortcuts.push({ name: 'toggle_prep', key: and(p, not(drawingEnabled), navViaArrowKeys), fn: togglePrep })
 
   const baseShortcutNames = new Set(shortcuts.map(s => s.name))
 

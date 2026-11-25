@@ -1,6 +1,7 @@
 import type { ContextMenuItem, SlideRoute } from '@slidev/types'
 import type { Ref } from 'vue'
 import { computed, ref } from 'vue'
+import { isSlideSessionSkipped } from './prep-session'
 
 /** `print` hides a slide from the PDFs (`hideprint`), `keepPrint` keeps a skipped one in them (`print: true`). */
 export type SlideStatusFlag = 'skip' | 'solution' | 'debrief' | 'keepPrint' | 'print' | 'finalStep'
@@ -45,9 +46,13 @@ export function isSolutionExport() {
   return TRUTHY.has(String(import.meta.env.VITE_EXPORT_SOLUTIONS ?? '').trim().toLowerCase())
 }
 
-/** Skipped slides and solution slides are not part of the presented sequence. */
+/**
+ * Skipped slides and solution slides are not part of the presented sequence. Neither are the
+ * slides the delivery level of the preparation mode leaves out for this session; that choice
+ * lives in the browser and never reaches the PDFs (`isSlidePrintable` does not ask here).
+ */
 export function isSlideOutOfSequence(route: SlideRoute | undefined) {
-  return isSlideSkipped(route) || isSlideSolutionHidden(route)
+  return isSlideSkipped(route) || isSlideSolutionHidden(route) || isSlideSessionSkipped(route?.no)
 }
 
 export function isSlidePrintHidden(route: SlideRoute | undefined) {

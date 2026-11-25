@@ -9,6 +9,7 @@ import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { CLICKS_MAX } from '../constants'
 import { configs } from '../env'
+import { prepDeliveryLevel } from '../logic/prep-session'
 import { useRouteQuery } from '../logic/route'
 import { getHiddenSlidesAfter, getNavigableSlides, getNextNavigableSlide, getNextSlideInWalk, getPrevNavigableSlide, getPrevSlideInWalk, getPrintableSlideRange, isSlideOutOfSequence } from '../logic/slide-status'
 import { getSlide, getSlidePath } from '../logic/slides'
@@ -72,6 +73,8 @@ export interface SlidevContextNav {
   enterPresenter: () => void
   /** Exit presenter mode */
   exitPresenter: () => void
+  /** Switch between the preparation view and the play view (dev server only) */
+  togglePrep: () => void
 }
 
 export interface SlidevContextNavState {
@@ -215,7 +218,10 @@ export function useNavBase(
     clicks = clamp(clicks, clicksStart, meta?.__clicksContext?.total ?? CLICKS_MAX)
     if (force || pageChanged || clicksChanged) {
       await router?.push({
-        path: getSlidePath(no, isPresenter.value, router.currentRoute.value.name === 'export'),
+        // The preparation view keeps its own route while stepping through the deck
+        path: router.currentRoute.value.name === 'prep'
+          ? `/prep/${getSlide(no)?.meta.slide?.frontmatter.routeAlias ?? no}`
+          : getSlidePath(no, isPresenter.value, router.currentRoute.value.name === 'export'),
         query: {
           ...router.currentRoute.value.query,
           clicks: clicks === 0 ? undefined : clicks.toString(),
@@ -223,6 +229,18 @@ export function useNavBase(
         },
       })
     }
+  }
+
+  /** Switch between the preparation view and the play view, on the same slide */
+  function togglePrep() {
+    if (!router)
+      return
+    const no = getSlide(currentSlideNo.value)?.meta.slide?.frontmatter.routeAlias ?? currentSlideNo.value
+    const { clicks: _clicks, ...query } = router.currentRoute.value.query
+    router.push({
+      path: router.currentRoute.value.name === 'prep' ? `/${no}` : `/prep/${no}`,
+      query,
+    })
   }
 
   function enterPresenter() {
@@ -271,6 +289,7 @@ export function useNavBase(
     toggleHiddenSlides,
     enterPresenter,
     exitPresenter,
+    togglePrep,
   }
 }
 
@@ -292,6 +311,7 @@ export function useFixedNav(
     nextSlide: noop,
     prevSlide: noop,
     toggleHiddenSlides: noop,
+    togglePrep: () => {},
     goFirst: noop,
     goLast: noop,
     go: noop,
@@ -410,6 +430,14 @@ export const useNav = createSharedComposable((): SlidevContextNavFull => {
     state.isPrintMode,
     router,
   )
+
+  // A delivery level other than "full" needs the tiers from the preparation sidecars
+  if (__DEV__) {
+    watch(prepDeliveryLevel, (level) => {
+      if (level !== 'full' && !state.isPrintMode.value)
+        import('../logic/prep').then(prep => prep.loadPrep())
+    }, { immediate: true })
+  }
 
   watch(
     [nav.total, state.currentRoute],

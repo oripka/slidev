@@ -59,6 +59,23 @@ export default function setupRoutes() {
     )
   }
 
+  // Preparation mode: the slide next to trainer-only material from `*.prep.yml`
+  // sidecars. Dev server only, so neither a build nor an export contains it.
+  if (__DEV__ && __SLIDEV_FEATURE_PRESENTER__) {
+    routes.push(
+      {
+        name: 'prep',
+        path: '/prep/:no',
+        component: () => import('../pages/prep.vue'),
+        beforeEnter: passwordGuard,
+      },
+      {
+        path: '/prep',
+        redirect: { path: '/prep/1' },
+      },
+    )
+  }
+
   if (__SLIDEV_FEATURE_PRINT__) {
     routes.push(
       {
