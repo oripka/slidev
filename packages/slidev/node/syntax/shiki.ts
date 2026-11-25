@@ -1,10 +1,11 @@
 import type { ResolvedSlidevOptions } from '@slidev/types'
 import type { ShikiTransformer } from 'shiki'
-import { isTruthy } from '@antfu/utils'
 import { fromAsyncCodeToHtml } from '@shikijs/markdown-it/async'
 
+const RE_TWOSLASH_TRIGGER = /\btwoslash\b/
+
 export default async function MarkdownItShiki({ data: { config }, mode, utils: { shiki, shikiOptions } }: ResolvedSlidevOptions) {
-  async function getTwoslashTransformer() {
+  async function loadTwoslashTransformer() {
     const [, , { transformerTwoslash }] = await Promise.all([
       // trigger shiki to load the langs
       shiki.codeToHast('', { lang: 'js', ...shikiOptions }),
@@ -22,19 +23,32 @@ export default async function MarkdownItShiki({ data: { config }, mode, utils: {
     })
   }
 
-  const transformers = [
-    ...shikiOptions.transformers || [],
-    (config.twoslash === true || config.twoslash === mode) && await getTwoslashTransformer(),
-    {
-      pre(pre) {
-        this.addClassToHast(pre, 'slidev-code')
-        delete pre.properties.tabindex
-      },
-    } satisfies ShikiTransformer,
-  ].filter(isTruthy) as ShikiTransformer[]
+  // Twoslash pulls in TypeScript and the Vue language tools; load it only once a block asks for it.
+  const twoslashEnabled = config.twoslash === true || config.twoslash === mode
+  let twoslashTransformer: Promise<ShikiTransformer> | undefined
 
-  return fromAsyncCodeToHtml(shiki.codeToHtml, {
+  const slidevTransformer: ShikiTransformer = {
+    pre(pre) {
+      this.addClassToHast(pre, 'slidev-code')
+      delete pre.properties.tabindex
+    },
+  }
+
+  const codeToHtml: typeof shiki.codeToHtml = async (code, options) => {
+    const raw = (options.meta as { __raw?: string } | undefined)?.__raw
+    if (!twoslashEnabled || !raw || !RE_TWOSLASH_TRIGGER.test(raw))
+      return shiki.codeToHtml(code, options)
+    twoslashTransformer ??= loadTwoslashTransformer()
+    const transformers = [...options.transformers || []]
+    transformers.splice(transformers.indexOf(slidevTransformer), 0, await twoslashTransformer)
+    return shiki.codeToHtml(code, { ...options, transformers })
+  }
+
+  return fromAsyncCodeToHtml(codeToHtml, {
     ...shikiOptions,
-    transformers,
+    transformers: [
+      ...shikiOptions.transformers || [],
+      slidevTransformer,
+    ],
   })
 }

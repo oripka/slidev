@@ -12,6 +12,7 @@ import { useSlideContext } from '../context'
 import { configs } from '../env'
 import TitleIcon from '../internals/TitleIcon.vue'
 import { makeId, updateCodeHighlightRange } from '../logic/utils'
+import 'shiki-magic-move/style.css'
 
 const props = defineProps({
   at: {

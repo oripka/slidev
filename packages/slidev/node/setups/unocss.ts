@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { mergeConfigs, presetIcons } from 'unocss'
+import { getIconCollections } from '../integrations/icons'
 import { loadSetups } from '../setups/load'
 import { loadModule } from '../utils'
 
@@ -29,6 +30,7 @@ export default async function setupUnocss(
         presetIcons({
           collectionsNodeResolvePath: utils.iconsResolvePath,
           collections: {
+            ...getIconCollections(utils.iconsResolvePath),
             slidev: {
               logo: () => readFile(resolve(clientRoot, 'assets/logo.svg'), 'utf-8'),
             },

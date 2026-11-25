@@ -26,7 +26,27 @@ const INCLUDE_GLOBAL = [
   'ansis',
 ]
 
-const INCLUDE_LOCAL = INCLUDE_GLOBAL.map(i => `@slidev/cli > @slidev/client > ${i}`)
+// Vue-free transitive deps of excluded client deps. Pre-bundling them avoids
+// the browser fetching each of their ESM files individually on first load.
+const INCLUDE_NESTED = [
+  '@vueuse/motion > popmotion',
+  '@vueuse/motion > framesync',
+  '@vueuse/motion > style-value-types',
+  '@unhead/vue > unhead',
+  '@unhead/vue > unhead/client',
+  '@unhead/vue > unhead/plugins',
+  '@unhead/vue > unhead/scripts',
+  '@unhead/vue > unhead/utils',
+  '@unhead/vue > hookable',
+  // rough-notation imports these subpaths, not the package entry
+  '@slidev/rough-notation > roughjs/bin/core',
+  '@slidev/rough-notation > roughjs/bin/generator',
+  '@slidev/rough-notation > roughjs/bin/math',
+  '@slidev/rough-notation > roughjs/bin/renderer',
+  'floating-vue > @floating-ui/dom',
+]
+
+const INCLUDE_LOCAL = [...INCLUDE_GLOBAL, ...INCLUDE_NESTED].map(i => `@slidev/cli > @slidev/client > ${i}`)
 
 // @keep-sorted
 const EXCLUDE_GLOBAL = [

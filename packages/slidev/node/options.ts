@@ -13,6 +13,7 @@ import setupKatex from './setups/katex'
 import setupShiki from './setups/shiki'
 
 const RE_FILE_EXTENSION = /\.\w+$/
+const RE_TWOSLASH_FENCE = /^\s*(?:```|~~~)[^\n]*\btwoslash\b/m
 
 const debug = createDebug('slidev:options')
 
@@ -132,6 +133,8 @@ function getDefine(options: Omit<ResolvedSlidevOptions, 'utils'>): Record<string
       __SLIDEV_FEATURE_PRINT__: options.mode === 'export' || (options.mode === 'build' && [true, 'true', 'auto'].includes(options.data.config.download)),
       __SLIDEV_FEATURE_BROWSER_EXPORTER__: matchMode(options.data.config.browserExporter),
       __SLIDEV_FEATURE_WAKE_LOCK__: matchMode(options.data.config.wakeLock),
+      // The twoslash client only matters when a code block opts in
+      __SLIDEV_FEATURE_TWOSLASH__: matchMode(options.data.config.twoslash) && options.data.slides.some(s => RE_TWOSLASH_FENCE.test(s.content)),
       __SLIDEV_HAS_SERVER__: options.mode !== 'build',
     },
     (v, k) => [v, JSON.stringify(k)],
