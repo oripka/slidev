@@ -20,19 +20,23 @@ import {
   getPrepSidecarPath,
   getPrepStatus,
   loadPrep,
+  loadPrepState,
   prepBySlide,
   prepDeckOptions,
   prepFiles,
+  prepHasPlan,
   prepLoaded,
   prepOrphans,
   prepPlan,
   prepRehearsing,
+  prepStateOnDisk,
   prepStatusLabels,
   prepTimes,
   setPrepMark,
 } from '../logic/prep'
 import { prepDeliveryLevel, prepDeliveryLevels, prepSessionSkipped, prepViewActive } from '../logic/prep-session'
 import { registerShortcuts } from '../logic/shortcuts'
+import { formatSlideAge, isSlideEdited, isSlideNew, loadSlideAges, slideAges, slideAgesAvailable, slideRecentDayOptions, slideRecentDays } from '../logic/slide-ages'
 import { getSlideFrontmatter } from '../logic/slide-status'
 import { isInputting, showGotoDialog, showModuleOverview, showOverview } from '../state'
 
@@ -57,6 +61,8 @@ useHead({ title: `Preparation - ${slidesTitle}` })
 prepViewActive.value = true
 onUnmounted(() => prepViewActive.value = false)
 loadPrep()
+loadPrepState()
+loadSlideAges()
 
 // --- The current slide ----------------------------------------------------
 
@@ -67,10 +73,13 @@ const mark = computed(() => getPrepMark(currentSlideRoute.value))
 const plan = computed(() => prepPlan.value.points.get(currentSlideNo.value))
 const minutes = computed(() => getPrepMinutes(currentSlideRoute.value))
 const leftOut = computed(() => prepSessionSkipped.value.has(currentSlideNo.value))
+const age = computed(() => slideAges.value.get(currentSlideNo.value))
+const isNew = computed(() => isSlideNew(currentSlideRoute.value))
+const isEdited = computed(() => isSlideEdited(currentSlideRoute.value))
 const noteHtml = computed(() => currentSlideRoute.value?.meta?.slide?.noteHTML)
 const hasMaterial = computed(() => {
   const e = entry.value
-  return Boolean(e && (e.say || e.ask || e.watch || e.qa?.length || e.lab))
+  return Boolean(e && (e.say || e.ask || e.watch || e.qa?.length || e.lab || e.more))
 })
 
 function titleOf(route: SlideRoute) {
@@ -118,7 +127,7 @@ function toggleChapter(id: string) {
   expanded.value = set
 }
 
-type OutlineFilter = 'all' | 'shaky' | 'todo'
+type OutlineFilter = 'all' | 'shaky' | 'todo' | 'new'
 const filter = useLocalStorage<OutlineFilter>('slidev-prep-filter', 'all')
 const showReference = useLocalStorage('slidev-prep-show-reference', false)
 
@@ -128,6 +137,8 @@ function isPresented(route: SlideRoute) {
 }
 
 function matchesFilter(route: SlideRoute) {
+  if (filter.value === 'new')
+    return isSlideNew(route) && (isPresented(route) || showReference.value)
   if (!isPresented(route))
     return showReference.value && filter.value === 'all'
   if (filter.value === 'shaky')
@@ -142,6 +153,7 @@ function chapterStats(chapter: Chapter) {
   let ok = 0
   let shaky = 0
   let min = 0
+  const fresh = chapter.routes.filter(route => isSlideNew(route) && (isPresented(route) || showReference.value)).length
   for (const route of presented) {
     const m = getPrepMark(route)
     if (m === 'ok')
@@ -150,7 +162,7 @@ function chapterStats(chapter: Chapter) {
       shaky++
     min += getPrepMinutes(route)
   }
-  return { total: presented.length, ok, shaky, min }
+  return { total: presented.length, ok, shaky, min, fresh }
 }
 
 const overall = computed(() => {
@@ -158,10 +170,17 @@ const overall = computed(() => {
   let ok = 0
   let shaky = 0
   let withoutPrep = 0
+  let fresh = 0
+  const freshWithoutPrep: SlideRoute[] = []
   for (const route of slides.value) {
     if (!isPresented(route))
       continue
     total++
+    if (isSlideNew(route)) {
+      fresh++
+      if (!prepBySlide.value.has(route.no))
+        freshWithoutPrep.push(route)
+    }
     const m = getPrepMark(route)
     if (m === 'ok')
       ok++
@@ -170,7 +189,7 @@ const overall = computed(() => {
     if (!prepBySlide.value.has(route.no))
       withoutPrep++
   }
-  return { total, ok, shaky, withoutPrep }
+  return { total, ok, shaky, withoutPrep, fresh, freshWithoutPrep }
 })
 
 const outline = ref<HTMLElement>()
@@ -256,7 +275,9 @@ function toggleAnswer(index: number) {
 
 function goNextOpen() {
   const wanted = (route: SlideRoute) => isPresented(route)
-    && (filter.value === 'todo' ? !getPrepMark(route) : getPrepMark(route) === 'shaky')
+    && (filter.value === 'new'
+      ? isSlideNew(route)
+      : filter.value === 'todo' ? !getPrepMark(route) : getPrepMark(route) === 'shaky')
   const after = slides.value.filter(r => r.no > currentSlideNo.value && wanted(r))
   const target = after[0] ?? slides.value.find(wanted)
   if (target)
@@ -308,11 +329,14 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
         </div>
         <div class="prep-brand-text">
           <strong>Preparation</strong>
-          <span>{{ overall.ok }} of {{ overall.total }} confident<template v-if="overall.shaky"> · {{ overall.shaky }} shaky</template></span>
+          <span :title="prepStateOnDisk ? 'Marks are saved to disk in .prep-state' : 'Marks are kept in this browser only'">
+            {{ overall.ok }} of {{ overall.total }} confident<template v-if="overall.shaky"> · {{ overall.shaky }} shaky</template><template v-if="overall.fresh"> · {{ overall.fresh }} new</template>
+            <i v-if="prepStateOnDisk" class="i-carbon:save prep-disk" />
+          </span>
         </div>
       </div>
 
-      <div v-if="budget" class="prep-budget" :class="{ over: budget.delta > 0 }">
+      <div v-if="budget && prepHasPlan" class="prep-budget" :class="{ over: budget.delta > 0 }">
         <div class="prep-budget-head">
           <span class="prep-budget-day">Day {{ budget.day }}</span>
           <span>{{ formatPrepMinutes(budget.planned) }} planned of {{ formatPrepMinutes(budget.net) }}</span>
@@ -374,16 +398,29 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
         <button :class="{ active: filter === 'shaky' }" @click="filter = 'shaky'">
           Shaky
         </button>
+        <button v-if="slideAgesAvailable" :class="{ active: filter === 'new' }" title="Slides added recently, from the git history" @click="filter = 'new'">
+          New
+        </button>
         <button class="prep-filter-ref" :class="{ active: showReference }" title="Show skipped reference slides" @click="showReference = !showReference">
           <div class="i-carbon:book" />
         </button>
       </div>
+
+      <label v-if="slideAgesAvailable && (filter === 'new' || overall.fresh)" class="prep-recent">
+        <span>New means added in the last</span>
+        <select v-model.number="slideRecentDays">
+          <option v-for="days in slideRecentDayOptions" :key="days" :value="days">
+            {{ days }} days
+          </option>
+        </select>
+      </label>
 
       <section v-for="chapter in chapters" :key="chapter.id" class="prep-chapter" :class="{ current: chapter === currentChapter }">
         <button class="prep-chapter-head" @click="toggleChapter(chapter.id)">
           <div class="i-carbon:chevron-right prep-chevron" :class="{ open: expanded.has(chapter.id) }" />
           <span class="prep-chapter-title">{{ chapter.title }}</span>
           <span class="prep-chapter-meta">
+            <span v-if="chapterStats(chapter).fresh" class="prep-new-count" title="New slides in this chapter">{{ chapterStats(chapter).fresh }} new</span>
             <template v-if="chapterStats(chapter).shaky"><i class="prep-dot prep-m-shaky" />{{ chapterStats(chapter).shaky }}</template>
             <i class="prep-dot prep-m-ok" />{{ chapterStats(chapter).ok }}/{{ chapterStats(chapter).total }}
           </span>
@@ -401,6 +438,8 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
             >
               <i class="prep-tier-dot" :title="prepStatusLabels[getPrepStatus(route)]" />
               <span class="prep-row-title">{{ titleOf(route) }}</span>
+              <span v-if="isSlideNew(route)" class="prep-new" :title="`Added ${formatSlideAge(slideAges.get(route.no)?.added)}`">new</span>
+              <i v-else-if="isSlideEdited(route)" class="prep-edited" :title="`Edited ${formatSlideAge(slideAges.get(route.no)?.changed)}`" />
               <span v-if="isPresented(route)" class="prep-row-min">{{ getPrepMinutes(route) }}′</span>
               <div v-if="getPrepMark(route) === 'ok'" class="i-carbon:checkmark-filled prep-m-ok-text" />
               <div v-else-if="getPrepMark(route) === 'shaky'" class="i-carbon:warning-alt-filled prep-m-shaky-text" />
@@ -409,11 +448,19 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
         </div>
       </section>
 
-      <div v-if="prepLoaded && (prepOrphans.length || overall.withoutPrep || prepFiles.some(f => f.error))" class="prep-issues">
+      <div v-if="prepLoaded && (prepOrphans.length || (prepHasPlan && overall.withoutPrep) || overall.freshWithoutPrep.length || prepFiles.some(f => f.error))" class="prep-issues">
         <p v-for="file in prepFiles.filter(f => f.error)" :key="file.path">
           <strong>{{ file.path }}</strong> cannot be read: {{ file.error }}
         </p>
-        <p v-if="overall.withoutPrep">
+        <details v-if="overall.freshWithoutPrep.length">
+          <summary>{{ overall.freshWithoutPrep.length }} new {{ overall.freshWithoutPrep.length === 1 ? 'slide has' : 'slides have' }} no entry</summary>
+          <ul>
+            <li v-for="route in overall.freshWithoutPrep" :key="route.no">
+              <a href="#" @click.prevent="go(route.no)">{{ titleOf(route) }}</a> <span>{{ String(route.meta?.slide?.filepath ?? '').split('/').pop() }}</span>
+            </li>
+          </ul>
+        </details>
+        <p v-if="prepHasPlan && overall.withoutPrep">
           {{ overall.withoutPrep }} presented {{ overall.withoutPrep === 1 ? 'slide has' : 'slides have' }} no entry.
         </p>
         <details v-if="prepOrphans.length">
@@ -454,6 +501,8 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
         <div class="prep-head-top">
           <span class="prep-chip" :class="statusClass(status)">{{ prepStatusLabels[status] }}</span>
           <span v-if="leftOut" class="prep-chip prep-chip-out" title="The delivery level passes over this slide">left out today</span>
+          <span v-if="isNew" class="prep-chip prep-chip-new" title="From the git history of the deck file">New · {{ formatSlideAge(age?.added) }}</span>
+          <span v-else-if="isEdited" class="prep-chip prep-chip-edited" title="From the git history of the deck file">Edited · {{ formatSlideAge(age?.changed) }}</span>
           <span v-if="plan?.block" class="prep-head-block">{{ plan.block }}</span>
         </div>
         <h1>{{ titleOf(currentSlideRoute) }}</h1>
@@ -461,7 +510,7 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
           <span v-if="status !== 'reference' && status !== 'solution'" title="Planned minutes">
             <div class="i-carbon:time" />{{ minutes }} min
           </span>
-          <span v-if="plan && plan.minutes" title="Where the plan puts this slide at the chosen delivery level">
+          <span v-if="prepHasPlan && plan && plan.minutes" title="Where the plan puts this slide at the chosen delivery level">
             <div class="i-carbon:calendar" />Day {{ plan.day }} · {{ formatPrepClock(plan.at) }}
           </span>
           <span v-if="prepRehearsing" class="prep-stopwatch" :class="{ late: elapsed > minutes * 60 }" title="Time on this slide">
@@ -557,6 +606,13 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
           </div>
         </section>
 
+        <section v-if="entry?.more" class="prep-card">
+          <h2><div class="i-carbon:book" />Background</h2>
+          <p class="prep-more">
+            {{ entry.more }}
+          </p>
+        </section>
+
         <section v-if="currentChapter?.story" class="prep-card prep-card-story">
           <h2><div class="i-carbon:roadmap" />Chapter storyline</h2>
           <p>{{ currentChapter.story }}</p>
@@ -589,7 +645,7 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
           <dt>R</dt><dd>Rehearsal on or off</dd>
           <dt>Enter</dt><dd>Reveal the material in a rehearsal</dd>
           <dt>1 · 2 · 0</dt><dd>Confident, shaky, clear the mark</dd>
-          <dt>N</dt><dd>Next shaky slide (next open one with the filter "Open")</dd>
+          <dt>N</dt><dd>Next shaky slide (next open or new one with the filter "Open" or "New")</dd>
           <dt>T</dt><dd>Delivery level: full, no extras, core</dd>
           <dt>E</dt><dd>Open the chapter's material in the editor</dd>
           <dt>O · G</dt><dd>Slide overview, go to slide</dd>
@@ -617,6 +673,7 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
   --p-solution: #0e9f8e;
   --p-ok: #16a34a;
   --p-shaky: #ea580c;
+  --p-new: #db2777;
   --p-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px -12px rgba(15, 23, 42, 0.18);
 
   position: fixed;
@@ -651,6 +708,7 @@ html.dark .prep-root {
   --p-solution: #2dd4bf;
   --p-ok: #4ade80;
   --p-shaky: #fb923c;
+  --p-new: #f472b6;
   --p-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 30px -14px rgba(0, 0, 0, 0.7);
 }
 .prep-root button {
@@ -994,6 +1052,60 @@ html.dark .prep-root {
 }
 .prep-issues li span {
   color: var(--p-dim);
+}
+
+.prep-disk {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-left: 4px;
+  color: var(--p-ok);
+}
+.prep-recent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: -2px 2px 10px;
+  font-size: 12px;
+  color: var(--p-dim);
+}
+.prep-recent select {
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--p-line);
+  background: var(--p-raised);
+  color: var(--p-text);
+  font: inherit;
+}
+.prep-new,
+.prep-new-count {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 16px;
+  color: var(--p-new);
+  border: 1px solid color-mix(in srgb, var(--p-new) 50%, transparent);
+  background: color-mix(in srgb, var(--p-new) 14%, transparent);
+}
+.prep-edited {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1.5px solid var(--p-new);
+}
+.prep-chip-new {
+  --p-tier: var(--p-new);
+}
+.prep-chip-edited {
+  --p-tier: var(--p-dim);
+}
+.prep-more {
+  white-space: pre-line;
 }
 
 /* Stage */

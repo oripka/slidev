@@ -12,7 +12,7 @@
 import type { SlideRoute } from '@slidev/types'
 import type { ShallowRef } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
-import { computed, shallowRef, watchEffect } from 'vue'
+import { computed, shallowRef, watch, watchEffect } from 'vue'
 import { parse } from 'yaml'
 import { configs } from '../env'
 import { prepDeliveryLevel, prepSessionSkipped } from './prep-session'
@@ -52,6 +52,8 @@ export interface PrepEntry {
   watch?: string
   qa?: PrepQuestion[]
   lab?: PrepLab
+  /** Background for the trainer: what the short speaker notes leave out */
+  more?: string
   /** Starts a named block of the day at this slide */
   block?: string
   /** Starts this day of the course at this slide */
@@ -117,6 +119,7 @@ export interface PrepDayTotals {
 interface PrepStore {
   files: ShallowRef<PrepFile[]>
   loaded: ShallowRef<boolean>
+  onDisk: ShallowRef<boolean>
 }
 
 // Kept across hot updates, so that the views hold on to the same refs while
@@ -124,6 +127,7 @@ interface PrepStore {
 const store: PrepStore = import.meta.hot?.data.prepStore ?? {
   files: shallowRef<PrepFile[]>([]),
   loaded: shallowRef(false),
+  onDisk: shallowRef(false),
 }
 if (import.meta.hot)
   import.meta.hot.data.prepStore = store
@@ -281,6 +285,11 @@ export const prepDeckOptions = computed<Required<PrepDeckOptions>>(() => {
   return { dayStart: merged.dayStart ?? '09:00', dayNet: merged.dayNet ?? 390 }
 })
 
+/** A deck has a day plan once a sidecar sets the day options or starts a day at a slide */
+export const prepHasPlan = computed(() => (prepFiles.value ?? []).some(file =>
+  slides.value.some(route => slideFilepath(route).endsWith(file.deckPath))
+  && (file.deck || file.slides.some(entry => entry.day != null))))
+
 /** Minutes a slide is planned with; a slide without an entry counts one minute */
 export function getPrepMinutes(route: SlideRoute) {
   const entry = prepBySlide.value.get(route.no)?.entry
@@ -352,6 +361,45 @@ export const prepMarks = useLocalStorage<Record<string, PrepMark>>(`slidev-prep-
 /** The talking time of the last rehearsal of each slide, in seconds */
 export const prepTimes = useLocalStorage<Record<string, number>>(`slidev-prep-times:${deckId}`, {}, { mergeDefaults: false })
 export const prepRehearsing = useLocalStorage('slidev-prep-rehearsing', false)
+
+/**
+ * The marks and times are also kept on disk when the dev server of the deck
+ * offers `/__prep/state` (a Vite plugin of the project), so that they outlive
+ * the browser profile and the port the deck happens to run on.
+ */
+export const prepStateOnDisk = store.onDisk
+const stateUrl = `/__prep/state?deck=${encodeURIComponent(deckId)}`
+let stateLoading: Promise<void> | undefined
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+
+function saveState() {
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => {
+    fetch(stateUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ marks: prepMarks.value, times: prepTimes.value }),
+    }).catch(error => console.error('[Slidev] Failed to save the preparation marks', error))
+  }, 400)
+}
+
+export function loadPrepState(): Promise<void> {
+  return stateLoading ??= fetch(stateUrl)
+    .then(async (response) => {
+      if (!response.ok || !response.headers.get('content-type')?.includes('json'))
+        return
+      const data = await response.json() as { marks?: Record<string, PrepMark>, times?: Record<string, number> }
+      prepStateOnDisk.value = true
+      // The file wins; marks made in this browser before there was a file are added to it
+      const hadFile = Boolean(data.marks || data.times)
+      prepMarks.value = { ...(hadFile ? {} : prepMarks.value), ...data.marks }
+      prepTimes.value = { ...(hadFile ? {} : prepTimes.value), ...data.times }
+      if (!hadFile && (Object.keys(prepMarks.value).length || Object.keys(prepTimes.value).length))
+        saveState()
+      watch([prepMarks, prepTimes], saveState)
+    })
+    .catch(() => {})
+}
 
 export function getPrepKey(route: SlideRoute | undefined) {
   if (!route)

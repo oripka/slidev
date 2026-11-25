@@ -10,6 +10,7 @@ import { pathPrefix, slideAspect } from '../env'
 import { openContextMenu } from '../logic/contextMenu'
 import { currentOverviewPage, overviewRowCount } from '../logic/overview'
 import { isScreenshotSupported } from '../logic/screenshot'
+import { formatSlideAge, isSlideEdited, isSlideNew, loadSlideAges, slideAges } from '../logic/slide-ages'
 import { isSlidePrintHidden, isSlideSkipped, isSlideSolution, useSlideStatusControls } from '../logic/slide-status'
 import { snapshotManager } from '../logic/snapshot'
 import { breakpoints, showOverview, windowSize } from '../state'
@@ -201,6 +202,8 @@ watch(showOverview, async (show) => {
   // Window the rows around the current slide before the overlay mounts
   scrollTop.value = pageScrollTop(currentOverviewPage.value)
   hasOpened.value = true
+  // Badges for recently added slides, where the deck's dev server knows the git history
+  loadSlideAges()
   await nextTick()
   measure()
   scrollToOverviewPage('auto')
@@ -257,9 +260,23 @@ watch(currentOverviewPage, async () => {
               @contextmenu="openSlideStatusMenu($event, route)"
             >
               <div
-                v-if="isSlideSkipped(route) || isSlidePrintHidden(route) || isSlideSolution(route)"
+                v-if="isSlideSkipped(route) || isSlidePrintHidden(route) || isSlideSolution(route) || isSlideNew(route) || isSlideEdited(route)"
                 class="absolute left-2 top-2 z-1 flex gap-1 text-[10px] font-bold uppercase tracking-wide pointer-events-none"
               >
+                <span
+                  v-if="isSlideNew(route)"
+                  class="rounded bg-pink-600 text-white px-1.5 py-0.5 dark:bg-pink-400 dark:text-black"
+                  :title="`Added ${formatSlideAge(slideAges.get(route.no)?.added)}`"
+                >
+                  New
+                </span>
+                <span
+                  v-else-if="isSlideEdited(route)"
+                  class="rounded border border-pink-600 text-pink-700 bg-white/80 px-1.5 py-0.5 dark:border-pink-400 dark:text-pink-300 dark:bg-black/60"
+                  :title="`Edited ${formatSlideAge(slideAges.get(route.no)?.changed)}`"
+                >
+                  Edited
+                </span>
                 <span
                   v-if="isSlideSkipped(route)"
                   class="rounded bg-amber-500 text-black px-1.5 py-0.5 dark:bg-amber-400 dark:text-black"
