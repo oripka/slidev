@@ -9,6 +9,7 @@ import { useNav } from '../composables/useNav'
 import { CLICKS_MAX } from '../constants'
 import { slideAspect } from '../env'
 import { fallbackName, getSlideModules, isChapterSlide, renderableTitle } from '../logic/modules'
+import { isSlideEdited, isSlideNew, loadSlideAges, slideRecentDays } from '../logic/slide-ages'
 import { showModuleOverview } from '../state'
 import SlideContainer from './SlideContainer.vue'
 import SlideWrapper from './SlideWrapper.vue'
@@ -18,6 +19,10 @@ const RE_MODULE_DIGIT = /^[1-9]$/
 const { slides, currentSlideNo, go: goSlide } = useNav()
 
 const modules = computed(() => getSlideModules(slides.value))
+// Recently added slides, where the deck's dev server knows the git history
+const newCounts = computed(() => modules.value.map(m => m.slides.filter(s => isSlideNew(s)).length))
+const newTotal = computed(() => newCounts.value.reduce((sum, count) => sum + count, 0))
+
 const currentModuleIndex = computed(() =>
   modules.value.findIndex(m => currentSlideNo.value >= m.start && currentSlideNo.value <= m.end),
 )
@@ -98,6 +103,7 @@ function scrollSelected() {
 watch(showModuleOverview, (show) => {
   if (!show)
     return
+  loadSlideAges()
   pane.value = 'modules'
   selectModule(Math.max(0, currentModuleIndex.value))
   nextTick(() => {
@@ -200,6 +206,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
           </div>
           <div class="mo-head-meta">
             {{ modules.length }} modules · {{ slides.length }} slides
+            <span v-if="newTotal" class="mo-new" :title="`Added in the last ${slideRecentDays} days`">{{ newTotal }} new</span>
           </div>
           <div class="flex-auto" />
           <div class="mo-view" role="group" aria-label="Slide view">
@@ -238,6 +245,7 @@ useEventListener('keydown', (e: KeyboardEvent) => {
                 <span class="mod-meta">
                   {{ m.start === m.end ? `${m.start}` : `${m.start}–${m.end}` }}
                   · {{ m.slides.length }} {{ m.slides.length === 1 ? 'slide' : 'slides' }}
+                  <span v-if="newCounts[i]" class="mo-new" :title="`Added in the last ${slideRecentDays} days`">{{ newCounts[i] }} new</span>
                 </span>
                 <span v-if="i === currentModuleIndex" class="mod-progress"><i :style="{ width: `${progress(i) * 100}%` }" /></span>
               </span>
@@ -274,6 +282,8 @@ useEventListener('keydown', (e: KeyboardEvent) => {
                 <span class="slide-no">{{ s.no }}</span>
                 <TitleRenderer v-if="renderableTitle(s)" class="slide-title" :no="s.no" />
                 <span v-else class="slide-title">{{ fallbackName(s) }}</span>
+                <span v-if="isSlideNew(s)" class="mo-new">new</span>
+                <span v-else-if="isSlideEdited(s)" class="mo-edited">edited</span>
                 <span v-if="s.no === currentSlideNo" class="slide-here">current</span>
               </li>
             </ul>
@@ -305,6 +315,8 @@ useEventListener('keydown', (e: KeyboardEvent) => {
                   <span class="slide-no">{{ s.no }}</span>
                   <TitleRenderer v-if="renderableTitle(s)" class="slide-title" :no="s.no" />
                   <span v-else class="slide-title">{{ fallbackName(s) }}</span>
+                  <span v-if="isSlideNew(s)" class="mo-new">new</span>
+                  <span v-else-if="isSlideEdited(s)" class="mo-edited">edited</span>
                 </div>
               </div>
             </div>
@@ -325,6 +337,34 @@ useEventListener('keydown', (e: KeyboardEvent) => {
 </template>
 
 <style scoped>
+.mo-new,
+.mo-edited {
+  flex: none;
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  line-height: 16px;
+  vertical-align: 1px;
+  color: #db2777;
+  border: 1px solid rgb(219 39 119 / 0.5);
+  background: rgb(219 39 119 / 0.12);
+}
+.mo-edited {
+  color: inherit;
+  opacity: 0.6;
+  border-color: rgb(128 128 128 / 0.45);
+  background: transparent;
+}
+:global(html.dark) .mo-new {
+  color: #f472b6;
+  border-color: rgb(244 114 182 / 0.5);
+  background: rgb(244 114 182 / 0.14);
+}
 .mo-panel {
   --mo-accent: var(--slidev-theme-primary, #3ab9d5);
   --mo-line: rgb(128 128 128 / 0.18);

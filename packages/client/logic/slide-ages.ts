@@ -70,7 +70,7 @@ export function loadSlideAges(force = false): Promise<void> {
     }
     slideAgesAvailable.value = true
     const queue = files.slice(1)
-    await Promise.all(Array.from({ length: 4 }, async () => {
+    await Promise.all(Array.from({ length: 6 }, async () => {
       while (queue.length)
         await loadBlame(queue.shift()!)
     }))
