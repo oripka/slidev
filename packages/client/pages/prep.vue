@@ -5,7 +5,7 @@ import { useHead } from '@unhead/vue'
 import { onKeyStroke, useLocalStorage, useTimestamp } from '@vueuse/core'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useNav } from '../composables/useNav'
-import { slidesTitle } from '../env'
+import { configs, slidesTitle } from '../env'
 import ClicksSlider from '../internals/ClicksSlider.vue'
 import Controls from '../internals/Controls.vue'
 import NoteDisplay from '../internals/NoteDisplay.vue'
@@ -319,6 +319,27 @@ onKey('t', cycleLevel)
 onKey('e', openSidecar)
 
 const statusClass = (s: PrepStatus) => `prep-s-${s}`
+
+// The view speaks the deck's language: German for a German deck, English otherwise
+const german = String((configs as any).podium?.language ?? (configs as any).htmlAttrs?.lang ?? '').toLowerCase().startsWith('de')
+function L(en: string, de: string) {
+  return german ? de : en
+}
+const statusLabelsDe: Record<PrepStatus, string> = {
+  'core': 'Kern',
+  'optional': 'Optional',
+  'if-time': 'Wenn Zeit',
+  'reference': 'Nachschlagen',
+  'solution': 'Lösung',
+}
+function statusLabel(s: PrepStatus) {
+  return german ? statusLabelsDe[s] : prepStatusLabels[s]
+}
+const levelLabelsDe: Record<string, [label: string, hint: string]> = {
+  'full': ['Alles', 'Jede Folie zeigen, die nicht übersprungen ist'],
+  'no-if-time': ['Ohne Extras', 'Die „Wenn Zeit“-Folien auslassen'],
+  'core': ['Kern', 'Optionale und „Wenn Zeit“-Folien auslassen'],
+}
 const showHelp = ref(false)
 
 onMounted(() => document.documentElement.classList.add('slidev-prep'))
@@ -333,9 +354,9 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
           <div class="i-carbon:education" />
         </div>
         <div class="prep-brand-text">
-          <strong>Preparation</strong>
-          <span :title="prepStateOnDisk ? 'Marks are saved to disk in .prep-state' : 'Marks are kept in this browser only'">
-            {{ overall.ok }} of {{ overall.total }} confident<template v-if="overall.shaky"> · {{ overall.shaky }} shaky</template><template v-if="overall.fresh"> · {{ overall.fresh }} new</template>
+          <strong>{{ L('Preparation', 'Vorbereitung') }}</strong>
+          <span :title="prepStateOnDisk ? L('Marks are saved to disk in .prep-state', 'Markierungen liegen auf der Platte in .prep-state') : L('Marks are kept in this browser only', 'Markierungen liegen nur in diesem Browser')">
+            {{ overall.ok }} {{ L('of', 'von') }} {{ overall.total }} {{ L('confident', 'sicher') }}<template v-if="overall.shaky"> · {{ overall.shaky }} {{ L('shaky', 'unsicher') }}</template><template v-if="overall.fresh"> · {{ overall.fresh }} {{ L('new', 'neu') }}</template>
             <i v-if="prepStateOnDisk" class="i-carbon:save prep-disk" />
           </span>
         </div>
@@ -343,11 +364,11 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
 
       <div v-if="budget && prepHasPlan" class="prep-budget" :class="{ over: budget.delta > 0 }">
         <div class="prep-budget-head">
-          <span class="prep-budget-day">Day {{ budget.day }}</span>
-          <span>{{ formatPrepMinutes(budget.planned) }} planned of {{ formatPrepMinutes(budget.net) }}</span>
+          <span class="prep-budget-day">{{ L('Day', 'Tag') }} {{ budget.day }}</span>
+          <span>{{ formatPrepMinutes(budget.planned) }} {{ L('planned of', 'geplant von') }} {{ formatPrepMinutes(budget.net) }}</span>
           <span class="prep-budget-delta">
-            <template v-if="budget.delta > 0">{{ Math.round(budget.delta) }} min over</template>
-            <template v-else>{{ Math.round(-budget.delta) }} min spare</template>
+            <template v-if="budget.delta > 0">{{ Math.round(budget.delta) }} {{ L('min over', 'min zu viel') }}</template>
+            <template v-else>{{ Math.round(-budget.delta) }} {{ L('min spare', 'min Luft') }}</template>
           </span>
         </div>
         <div class="prep-budget-bar" :title="`Core ${Math.round(budget.core)} · optional ${Math.round(budget.optional)} · if time ${Math.round(budget.ifTime)} minutes`">
@@ -372,22 +393,22 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
             v-for="level in prepDeliveryLevels"
             :key="level.value"
             :class="{ active: prepDeliveryLevel === level.value }"
-            :title="level.hint"
+            :title="german ? levelLabelsDe[level.value][1] : level.hint"
             @click="prepDeliveryLevel = level.value"
           >
-            {{ level.label }}
+            {{ german ? levelLabelsDe[level.value][0] : level.label }}
           </button>
         </div>
         <button class="prep-btn" :class="{ active: prepRehearsing }" title="Rehearse: hide the material until you have said it (R)" @click="prepRehearsing = !prepRehearsing">
           <div class="i-carbon:microphone" />
-          Rehearse
+          {{ L('Rehearse', 'Proben') }}
         </button>
         <button class="prep-btn icon" title="Keys" @click="showHelp = !showHelp">
           <div class="i-carbon:keyboard" />
         </button>
         <button class="prep-btn" title="Back to the slides (P)" @click="togglePrep">
           <div class="i-carbon:presentation-file" />
-          Slides
+          {{ L('Slides', 'Folien') }}
         </button>
       </div>
     </header>
@@ -395,16 +416,16 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
     <aside ref="outline" class="prep-outline">
       <div class="prep-filter">
         <button :class="{ active: filter === 'all' }" @click="filter = 'all'">
-          All
+          {{ L('All', 'Alle') }}
         </button>
         <button :class="{ active: filter === 'todo' }" @click="filter = 'todo'">
-          Open
+          {{ L('Open', 'Offen') }}
         </button>
         <button :class="{ active: filter === 'shaky' }" @click="filter = 'shaky'">
-          Shaky
+          {{ L('Shaky', 'Unsicher') }}
         </button>
         <button v-if="slideAgesAvailable" :class="{ active: filter === 'new' }" title="Slides added recently, from the git history" @click="filter = 'new'">
-          New
+          {{ L('New', 'Neu') }}
         </button>
         <button class="prep-filter-ref" :class="{ active: showReference }" title="Show skipped reference slides" @click="showReference = !showReference">
           <div class="i-carbon:book" />
@@ -412,10 +433,10 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
       </div>
 
       <label v-if="slideAgesAvailable && (filter === 'new' || overall.fresh)" class="prep-recent">
-        <span>New means added in the last</span>
+        <span>{{ L('New means added in the last', 'Neu heißt: hinzugefügt in den letzten') }}</span>
         <select v-model.number="slideRecentDays">
           <option v-for="days in slideRecentDayOptions" :key="days" :value="days">
-            {{ days }} days
+            {{ days }} {{ L('days', 'Tagen') }}
           </option>
         </select>
       </label>
@@ -425,7 +446,7 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
           <div class="i-carbon:chevron-right prep-chevron" :class="{ open: expanded.has(chapter.id) }" />
           <span class="prep-chapter-title">{{ chapter.title }}</span>
           <span class="prep-chapter-meta">
-            <span v-if="chapterStats(chapter).fresh" class="prep-new-count" title="New slides in this chapter">{{ chapterStats(chapter).fresh }} new</span>
+            <span v-if="chapterStats(chapter).fresh" class="prep-new-count" title="New slides in this chapter">{{ chapterStats(chapter).fresh }} {{ L('new', 'neu') }}</span>
             <template v-if="chapterStats(chapter).shaky"><i class="prep-dot prep-m-shaky" />{{ chapterStats(chapter).shaky }}</template>
             <i class="prep-dot prep-m-ok" />{{ chapterStats(chapter).ok }}/{{ chapterStats(chapter).total }}
           </span>
@@ -441,9 +462,9 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
               ]"
               @click="go(route.no)"
             >
-              <i class="prep-tier-dot" :title="prepStatusLabels[getPrepStatus(route)]" />
+              <i class="prep-tier-dot" :title="statusLabel(getPrepStatus(route))" />
               <span class="prep-row-title">{{ titleOf(route) }}</span>
-              <span v-if="isSlideNew(route)" class="prep-new" :title="`Added ${formatSlideAge(slideAges.get(route.no)?.added)}`">new</span>
+              <span v-if="isSlideNew(route)" class="prep-new" :title="`Added ${formatSlideAge(slideAges.get(route.no)?.added)}`">{{ L('new', 'neu') }}</span>
               <i v-else-if="isSlideEdited(route)" class="prep-edited" :title="`Edited ${formatSlideAge(slideAges.get(route.no)?.changed)}`" />
               <span v-if="isPresented(route)" class="prep-row-min">{{ getPrepMinutes(route) }}′</span>
               <div v-if="getPrepMark(route) === 'ok'" class="i-carbon:checkmark-filled prep-m-ok-text" />
@@ -455,10 +476,10 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
 
       <div v-if="prepLoaded && (prepOrphans.length || (prepHasPlan && overall.withoutPrep) || overall.freshWithoutPrep.length || prepFiles.some(f => f.error))" class="prep-issues">
         <p v-for="file in prepFiles.filter(f => f.error)" :key="file.path">
-          <strong>{{ file.path }}</strong> cannot be read: {{ file.error }}
+          <strong>{{ file.path }}</strong> {{ L('cannot be read:', 'lässt sich nicht lesen:') }} {{ file.error }}
         </p>
         <details v-if="overall.freshWithoutPrep.length">
-          <summary>{{ overall.freshWithoutPrep.length }} new {{ overall.freshWithoutPrep.length === 1 ? 'slide has' : 'slides have' }} no entry</summary>
+          <summary>{{ overall.freshWithoutPrep.length }} {{ L(overall.freshWithoutPrep.length === 1 ? 'new slide has no entry' : 'new slides have no entry', overall.freshWithoutPrep.length === 1 ? 'neue Folie ohne Eintrag' : 'neue Folien ohne Eintrag') }}</summary>
           <ul>
             <li v-for="route in overall.freshWithoutPrep" :key="route.no">
               <a href="#" @click.prevent="go(route.no)">{{ titleOf(route) }}</a> <span>{{ String(route.meta?.slide?.filepath ?? '').split('/').pop() }}</span>
@@ -466,10 +487,10 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
           </ul>
         </details>
         <p v-if="prepHasPlan && overall.withoutPrep">
-          {{ overall.withoutPrep }} presented {{ overall.withoutPrep === 1 ? 'slide has' : 'slides have' }} no entry.
+          {{ overall.withoutPrep }} {{ L(overall.withoutPrep === 1 ? 'presented slide has no entry.' : 'presented slides have no entry.', overall.withoutPrep === 1 ? 'gezeigte Folie ohne Eintrag.' : 'gezeigte Folien ohne Eintrag.') }}
         </p>
         <details v-if="prepOrphans.length">
-          <summary>{{ prepOrphans.length }} {{ prepOrphans.length === 1 ? 'entry matches' : 'entries match' }} no slide</summary>
+          <summary>{{ prepOrphans.length }} {{ L(prepOrphans.length === 1 ? 'entry matches no slide' : 'entries match no slide', prepOrphans.length === 1 ? 'Eintrag passt zu keiner Folie' : 'Einträge passen zu keiner Folie') }}</summary>
           <ul>
             <li v-for="(orphan, index) in prepOrphans" :key="index">
               {{ orphan.entry.title }} <span>{{ orphan.file.path.split('/').pop() }}</span>
@@ -504,10 +525,10 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
     <aside class="prep-panel">
       <div class="prep-head">
         <div class="prep-head-top">
-          <span class="prep-chip" :class="statusClass(status)">{{ prepStatusLabels[status] }}</span>
-          <span v-if="leftOut" class="prep-chip prep-chip-out" title="The delivery level passes over this slide">left out today</span>
-          <span v-if="isNew" class="prep-chip prep-chip-new" title="From the git history of the deck file">New · {{ formatSlideAge(age?.added) }}</span>
-          <span v-else-if="isEdited" class="prep-chip prep-chip-edited" title="From the git history of the deck file">Edited · {{ formatSlideAge(age?.changed) }}</span>
+          <span class="prep-chip" :class="statusClass(status)">{{ statusLabel(status) }}</span>
+          <span v-if="leftOut" class="prep-chip prep-chip-out" title="The delivery level passes over this slide">{{ L('left out today', 'heute ausgelassen') }}</span>
+          <span v-if="isNew" class="prep-chip prep-chip-new" title="From the git history of the deck file">{{ L('New', 'Neu') }} · {{ formatSlideAge(age?.added) }}</span>
+          <span v-else-if="isEdited" class="prep-chip prep-chip-edited" title="From the git history of the deck file">{{ L('Edited', 'Geändert') }} · {{ formatSlideAge(age?.changed) }}</span>
           <span v-if="plan?.block" class="prep-head-block">{{ plan.block }}</span>
         </div>
         <h1>{{ titleOf(currentSlideRoute) }}</h1>
@@ -516,13 +537,13 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
             <div class="i-carbon:time" />{{ minutes }} min
           </span>
           <span v-if="prepHasPlan && plan && plan.minutes" title="Where the plan puts this slide at the chosen delivery level">
-            <div class="i-carbon:calendar" />Day {{ plan.day }} · {{ formatPrepClock(plan.at) }}
+            <div class="i-carbon:calendar" />{{ L('Day', 'Tag') }} {{ plan.day }} · {{ formatPrepClock(plan.at) }}
           </span>
           <span v-if="prepRehearsing" class="prep-stopwatch" :class="{ late: elapsed > minutes * 60 }" title="Time on this slide">
             <div class="i-carbon:timer" />{{ formatSeconds(elapsed) }}
           </span>
           <span v-else-if="lastTime != null" title="Talking time of the last rehearsal">
-            <div class="i-carbon:timer" />last {{ formatSeconds(lastTime) }}
+            <div class="i-carbon:timer" />{{ L('last', 'zuletzt') }} {{ formatSeconds(lastTime) }}
           </span>
         </div>
       </div>
@@ -530,46 +551,46 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
       <div class="prep-marks">
         <button class="prep-mark prep-m-ok" :class="{ active: mark === 'ok' }" title="I can teach this, go to the next slide (1)" @click="setMark('ok')">
           <div class="i-carbon:checkmark-filled" />
-          Confident
+          {{ L('Confident', 'Sicher') }}
         </button>
         <button class="prep-mark prep-m-shaky" :class="{ active: mark === 'shaky' }" title="I need another look, go to the next slide (2)" @click="setMark('shaky')">
           <div class="i-carbon:warning-alt-filled" />
-          Shaky
+          {{ L('Shaky', 'Unsicher') }}
         </button>
       </div>
 
       <button v-if="covered" class="prep-cover" @click="reveal">
         <div class="i-carbon:microphone prep-cover-icon" />
-        <strong>Say it aloud.</strong>
-        <span>Then press Enter to compare with the material.</span>
+        <strong>{{ L('Say it aloud.', 'Laut sagen.') }}</strong>
+        <span>{{ L('Then press Enter to compare with the material.', 'Dann Enter drücken und mit dem Material vergleichen.') }}</span>
       </button>
 
       <template v-else>
         <section v-if="entry?.say" class="prep-card prep-card-say">
-          <h2><div class="i-carbon:chat" />Say this</h2>
+          <h2><div class="i-carbon:chat" />{{ L('Say this', 'Das sagen') }}</h2>
           <p>{{ entry.say }}</p>
         </section>
 
         <section v-if="entry?.ask" class="prep-card">
-          <h2><div class="i-carbon:group" />Ask the group</h2>
+          <h2><div class="i-carbon:group" />{{ L('Ask the group', 'Frage an die Gruppe') }}</h2>
           <p>{{ entry.ask }}</p>
         </section>
 
         <section v-if="entry?.watch" class="prep-card prep-card-watch">
-          <h2><div class="i-carbon:warning" />Watch out</h2>
+          <h2><div class="i-carbon:warning" />{{ L('Watch out', 'Achtung') }}</h2>
           <p>{{ entry.watch }}</p>
         </section>
 
         <section v-if="entry?.lab" class="prep-card prep-card-lab">
           <h2>
-            <div class="i-carbon:chemistry" />Lab
+            <div class="i-carbon:chemistry" />{{ L('Lab', 'Labor') }}
             <small v-if="entry.lab.minutes">{{ entry.lab.minutes }} min</small>
           </h2>
           <p v-if="entry.lab.goal">
             {{ entry.lab.goal }}
           </p>
           <template v-if="entry.lab.checkpoints?.length">
-            <h3>Checkpoints</h3>
+            <h3>{{ L('Checkpoints', 'Kontrollpunkte') }}</h3>
             <ol class="prep-checkpoints">
               <li v-for="(item, index) in entry.lab.checkpoints" :key="index">
                 {{ item }}
@@ -577,7 +598,7 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
             </ol>
           </template>
           <template v-if="entry.lab.failures?.length">
-            <h3>Typical failures</h3>
+            <h3>{{ L('Typical failures', 'Typische Probleme') }}</h3>
             <ul>
               <li v-for="(item, index) in entry.lab.failures" :key="index">
                 {{ item }}
@@ -585,21 +606,21 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
             </ul>
           </template>
           <template v-if="entry.lab.behind">
-            <h3>If someone is behind</h3>
+            <h3>{{ L('If someone is behind', 'Wer zurückliegt') }}</h3>
             <p>{{ entry.lab.behind }}</p>
           </template>
           <template v-if="entry.lab.fallback">
-            <h3>Fallback</h3>
+            <h3>{{ L('Fallback', 'Ausweichplan') }}</h3>
             <p>{{ entry.lab.fallback }}</p>
           </template>
           <template v-if="entry.lab.debrief">
-            <h3>Debrief</h3>
+            <h3>{{ L('Debrief', 'Nachbesprechung') }}</h3>
             <p>{{ entry.lab.debrief }}</p>
           </template>
         </section>
 
         <section v-if="entry?.qa?.length" class="prep-card">
-          <h2><div class="i-carbon:help" />Likely questions</h2>
+          <h2><div class="i-carbon:help" />{{ L('Likely questions', 'Wahrscheinliche Fragen') }}</h2>
           <div v-for="(item, index) in entry.qa" :key="index" class="prep-qa" :class="{ open: openAnswers.has(index) }">
             <button @click="toggleAnswer(index)">
               <div class="i-carbon:chevron-right prep-chevron" :class="{ open: openAnswers.has(index) }" />
@@ -612,48 +633,48 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
         </section>
 
         <section v-if="entry?.more" class="prep-card">
-          <h2><div class="i-carbon:book" />Background</h2>
+          <h2><div class="i-carbon:book" />{{ L('Background', 'Hintergrund') }}</h2>
           <p class="prep-more">
             {{ entry.more }}
           </p>
         </section>
 
         <section v-if="currentChapter?.story" class="prep-card prep-card-story">
-          <h2><div class="i-carbon:roadmap" />Chapter storyline</h2>
+          <h2><div class="i-carbon:roadmap" />{{ L('Chapter storyline', 'Roter Faden des Kapitels') }}</h2>
           <p>{{ currentChapter.story }}</p>
         </section>
 
         <section v-if="noteHtml" class="prep-card prep-card-notes">
           <details>
-            <summary><div class="i-carbon:document" />Speaker notes <small>printed in the handout</small></summary>
+            <summary><div class="i-carbon:document" />{{ L('Speaker notes', 'Sprechernotizen') }} <small>{{ L('printed in the handout', 'stehen im Handout') }}</small></summary>
             <NoteDisplay :note-html="noteHtml" :clicks-context="clicksContext" class="prep-notes" />
           </details>
         </section>
 
         <div v-if="prepLoaded && !hasMaterial" class="prep-empty">
-          <p>No preparation material for this slide yet.</p>
+          <p>{{ L('No preparation material for this slide yet.', 'Zu dieser Folie gibt es noch kein Material.') }}</p>
         </div>
       </template>
 
       <button class="prep-edit" title="Open the sidecar file of this chapter in the editor (E)" @click="openSidecar">
         <div class="i-carbon:edit" />
-        Edit the material of this chapter
+        {{ L('Edit the material of this chapter', 'Material dieses Kapitels bearbeiten') }}
       </button>
     </aside>
 
     <div v-if="showHelp" class="prep-help" @click="showHelp = false">
       <div class="prep-help-box" @click.stop>
-        <h2>Keys</h2>
+        <h2>{{ L('Keys', 'Tasten') }}</h2>
         <dl>
-          <dt>← →</dt><dd>Step through clicks and slides</dd>
-          <dt>P</dt><dd>Back to the slides, and from there into preparation</dd>
-          <dt>R</dt><dd>Rehearsal on or off</dd>
-          <dt>Enter</dt><dd>Reveal the material in a rehearsal</dd>
-          <dt>1 · 2 · 0</dt><dd>Confident or shaky and on to the next slide; 0 clears the mark</dd>
-          <dt>N</dt><dd>Next shaky slide (next open or new one with the filter "Open" or "New")</dd>
-          <dt>T</dt><dd>Delivery level: full, no extras, core</dd>
-          <dt>E</dt><dd>Open the chapter's material in the editor</dd>
-          <dt>O · G</dt><dd>Slide overview, go to slide</dd>
+          <dt>← →</dt><dd>{{ L('Step through clicks and slides', 'Durch Klicks und Folien gehen') }}</dd>
+          <dt>P</dt><dd>{{ L('Back to the slides, and from there into preparation', 'Zurück zu den Folien und von dort in die Vorbereitung') }}</dd>
+          <dt>R</dt><dd>{{ L('Rehearsal on or off', 'Probe ein oder aus') }}</dd>
+          <dt>Enter</dt><dd>{{ L('Reveal the material in a rehearsal', 'In der Probe das Material aufdecken') }}</dd>
+          <dt>1 · 2 · 0</dt><dd>{{ L('Confident or shaky and on to the next slide; 0 clears the mark', 'Sicher oder unsicher und weiter zur nächsten Folie; 0 löscht die Markierung') }}</dd>
+          <dt>N</dt><dd>{{ L('Next shaky slide (next open or new one with that filter on)', 'Nächste unsichere Folie (mit dem Filter die nächste offene oder neue)') }}</dd>
+          <dt>T</dt><dd>{{ L('Delivery level: full, no extras, core', 'Umfang: alles, ohne Extras, Kern') }}</dd>
+          <dt>E</dt><dd>{{ L('Open the material of the chapter in the editor', 'Material des Kapitels im Editor öffnen') }}</dd>
+          <dt>O · G</dt><dd>{{ L('Slide overview, go to slide', 'Folienübersicht, zu Folie springen') }}</dd>
         </dl>
       </div>
     </div>
