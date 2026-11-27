@@ -12,6 +12,20 @@ export interface SlideModule {
   start: number
   end: number
   slides: SlideRoute[]
+  /** Named parts of the module, in order. Empty when the module has no parts. */
+  submodules: SlideSubmodule[]
+}
+
+/** A named part of a module: slides sharing a `submodule` name, or the slides after a divider slide. */
+export interface SlideSubmodule {
+  /** Position in the module's part list (0-based) */
+  index: number
+  name: string
+  /** Set when the name is the title of the divider slide: render this slide's title instead */
+  titleNo?: number
+  start: number
+  end: number
+  slides: SlideRoute[]
 }
 
 /**
@@ -28,6 +42,65 @@ function moduleInfo(route: SlideRoute) {
   // Fallback: every imported markdown file is a module
   const filepath = route.meta?.slide?.filepath ?? ''
   return { key: `f:${filepath}`, name: undefined as string | undefined, num: undefined }
+}
+
+const RE_DIVIDER_LAYOUT = /^(?:subchapter|subsection|section)$/i
+
+/**
+ * What names the part a slide opens or belongs to: `submodule` / `submodulename`
+ * in the frontmatter (inherited from `src:` imports), or a divider slide
+ * (`layout: subchapter`), which names the slides that follow it.
+ */
+function submoduleName(route: SlideRoute) {
+  const fm = route.meta?.slide?.frontmatter ?? {}
+  const name = fm.submodule ?? fm.submodulename
+  return typeof name === 'string' && name.trim() ? name.trim() : undefined
+}
+
+export function isDividerSlide(route: SlideRoute) {
+  return RE_DIVIDER_LAYOUT.test(String(route.meta?.slide?.frontmatter?.layout ?? ''))
+}
+
+/**
+ * Split the slides of one module into its named parts. Slides before the first
+ * part stay outside (they belong to the module itself). A module needs two parts,
+ * or one explicitly named part, to count as divided.
+ */
+export function getSubmodules(slides: SlideRoute[]): SlideSubmodule[] {
+  const parts: SlideSubmodule[] = []
+  let key: string | undefined
+  let explicit = false
+  for (const route of slides) {
+    const named = submoduleName(route)
+    // A divider inside an explicitly named part does not split it again
+    const divider = !named && isDividerSlide(route) && route.no !== slides[0].no
+    const next = named ? `n:${named}` : divider ? `d:${route.no}` : key?.startsWith('n:') ? undefined : key
+    if (next !== key && next) {
+      explicit ||= !!named
+      parts.push({
+        index: parts.length,
+        name: named ?? fallbackName(route),
+        titleNo: !named && renderableTitle(route) ? route.no : undefined,
+        start: route.no,
+        end: route.no,
+        slides: [],
+      })
+    }
+    key = next
+    const current = key ? parts.at(-1) : undefined
+    if (current) {
+      current.slides.push(route)
+      current.end = route.no
+    }
+  }
+  return explicit || parts.length > 1 ? parts : []
+}
+
+/** Module and part of a slide number */
+export function findSlidePlace(modules: SlideModule[], no: number) {
+  const module = modules.find(m => no >= m.start && no <= m.end)
+  const submodule = module?.submodules.find(p => no >= p.start && no <= p.end)
+  return { module, submodule }
 }
 
 const RE_HTML_TAG = /<[^>]*>/g
@@ -81,8 +154,11 @@ export function getSlideModules(slides: SlideRoute[]): SlideModule[] {
       start: route.no,
       end: route.no,
       slides: [route],
+      submodules: [],
     })
   }
+  for (const m of modules)
+    m.submodules = getSubmodules(m.slides)
   return modules
 }
 

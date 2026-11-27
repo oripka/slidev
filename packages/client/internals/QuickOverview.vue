@@ -8,6 +8,7 @@ import { useNav } from '../composables/useNav'
 import { CLICKS_MAX } from '../constants'
 import { pathPrefix, slideAspect } from '../env'
 import { openContextMenu } from '../logic/contextMenu'
+import { getSlideModules } from '../logic/modules'
 import { currentOverviewPage, overviewRowCount } from '../logic/overview'
 import { isScreenshotSupported } from '../logic/screenshot'
 import { formatSlideAge, isSlideEdited, isSlideNew, loadSlideAges, slideAges } from '../logic/slide-ages'
@@ -31,6 +32,19 @@ function getClicksContext(route: SlideRoute) {
   return clicksContexts.get(route)!
 }
 const slideStatusControls = useSlideStatusControls()
+
+// Where a module or one of its parts starts: a small label above that card
+const sectionStarts = computed(() => {
+  const starts = new Map<number, { module: string, part?: string }>()
+  if (!hasOpened.value)
+    return starts
+  for (const m of getSlideModules(slides.value)) {
+    starts.set(m.start, { module: m.name })
+    for (const p of m.submodules)
+      starts.set(p.start, p.start === m.start ? { module: m.name, part: p.name } : { module: '', part: p.name })
+  }
+  return starts
+})
 
 function close() {
   showOverview.value = false
@@ -253,6 +267,16 @@ watch(currentOverviewPage, async () => {
             :style="{ height: `${cardHeight}px` }"
           >
             <div
+              v-if="sectionStarts.has(route.no)"
+              class="slidev-quick-overview-section"
+              :class="{ 'is-part': !sectionStarts.get(route.no)!.module }"
+              :style="{ width: `${cardWidth}px` }"
+            >
+              {{ sectionStarts.get(route.no)!.module }}<template v-if="sectionStarts.get(route.no)!.module && sectionStarts.get(route.no)!.part">
+                ·
+              </template>{{ sectionStarts.get(route.no)!.part }}
+            </div>
+            <div
               class="slidev-quick-overview-card block border rounded overflow-hidden bg-main hover:border-primary transition"
               :style="{ width: `${cardWidth + 2}px`, height: `${cardHeight}px` }"
               :class="focus(idx + 1) ? 'border-primary ring-2 ring-primary ring-op35 shadow-lg' : 'border-main'"
@@ -358,6 +382,29 @@ watch(currentOverviewPage, async () => {
 </template>
 
 <style>
+/* Module and part names sit in the gap above the first card of a section */
+.slidev-quick-overview-section {
+  position: absolute;
+  left: 0;
+  top: -15px;
+  height: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--slidev-theme-primary, currentColor);
+  pointer-events: none;
+}
+.slidev-quick-overview-section.is-part {
+  font-weight: 600;
+  color: inherit;
+  opacity: 0.6;
+}
+
 /* Each card is a fixed-size box: its slide never affects layout or paint outside. */
 .slidev-quick-overview-card {
   contain: strict;

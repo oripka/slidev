@@ -28,6 +28,7 @@ import SlideWrapper from '../internals/SlideWrapper.vue'
 import TimerBar from '../internals/TimerBar.vue'
 import TimerInlined from '../internals/TimerInlined.vue'
 import { onContextMenu } from '../logic/contextMenu'
+import { findSlidePlace, getSlideModules } from '../logic/modules'
 import { registerShortcuts } from '../logic/shortcuts'
 import { isSlideOutOfSequence } from '../logic/slide-status'
 import { decreasePresenterFontSize, increasePresenterFontSize, presenterLayout, presenterNotesFontSize, showEditor, showPresenterCursor } from '../state'
@@ -54,6 +55,10 @@ const {
   getPrimaryClicks,
 } = useNav()
 const { isDrawing } = useDrawings()
+
+// Module and part of the current slide, shown beside "Current"
+const slideModules = computed(() => getSlideModules(slides.value))
+const currentPlace = computed(() => findSlidePlace(slideModules.value, currentSlideNo.value))
 
 useHead({ title: `Presenter - ${slidesTitle}` })
 
@@ -309,6 +314,13 @@ onMounted(() => {
       <div ref="main" class="relative grid-section main flex flex-col">
         <div flex="~ gap-4 items-center" border="b main" p1>
           <span op50 px2>Current</span>
+          <span v-if="currentPlace.module" class="text-sm truncate min-w-0" :title="`Slides ${currentPlace.module.start}–${currentPlace.module.end}`">
+            <span op75>{{ currentPlace.module.name }}</span>
+            <template v-if="currentPlace.submodule">
+              <span op40 px1>›</span><span font-600>{{ currentPlace.submodule.name }}</span>
+              <span op40 pl2 font-mono text-xs>{{ currentSlideNo - currentPlace.submodule.start + 1 }}/{{ currentPlace.submodule.slides.length }}</span>
+            </template>
+          </span>
           <HiddenSlidesChip detailed />
           <div flex-auto />
           <SegmentControl

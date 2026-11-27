@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { SlideRoute } from '@slidev/types'
+import type { SlideSubmodule } from '../logic/modules'
 import type { PrepMark, PrepStatus } from '../logic/prep'
 import { useHead } from '@unhead/vue'
 import { onKeyStroke, useLocalStorage, useTimestamp } from '@vueuse/core'
@@ -11,6 +12,7 @@ import Controls from '../internals/Controls.vue'
 import NoteDisplay from '../internals/NoteDisplay.vue'
 import SlideContainer from '../internals/SlideContainer.vue'
 import SlidesShow from '../internals/SlidesShow.vue'
+import { findSlidePlace, getSlideModules } from '../logic/modules'
 import {
   formatPrepClock,
   formatPrepMinutes,
@@ -110,6 +112,25 @@ const chapters = computed(() => {
   }
   return list
 })
+
+// Parts inside a chapter (named submodules, divider slides): a heading row in the outline
+const slideModules = computed(() => getSlideModules(slides.value))
+const partStarts = computed(() => {
+  const starts = new Map<number, SlideSubmodule>()
+  for (const m of slideModules.value) {
+    for (const p of m.submodules)
+      starts.set(p.start, p)
+  }
+  return starts
+})
+function partHeading(chapter: Chapter, route: SlideRoute) {
+  const part = partStarts.value.get(route.no)
+  // A part that is the whole chapter needs no second heading
+  if (!part || (part.start === chapter.routes[0]?.no && part.end >= (chapter.routes.at(-1)?.no ?? 0)))
+    return undefined
+  return part.slides.some(r => matchesFilter(r) || r.no === currentSlideNo.value) ? part : undefined
+}
+const currentPlace = computed(() => findSlidePlace(slideModules.value, currentSlideNo.value))
 
 const currentChapter = computed(() => chapters.value.find(c => c.routes.includes(currentSlideRoute.value)))
 const expanded = ref(new Set<string>())
@@ -453,6 +474,10 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
         </button>
         <div v-if="expanded.has(chapter.id)" class="prep-rows">
           <template v-for="route in chapter.routes" :key="route.no">
+            <div v-if="partHeading(chapter, route)" class="prep-part">
+              <span>{{ partHeading(chapter, route)!.name }}</span>
+              <small>{{ partHeading(chapter, route)!.slides.length }}</small>
+            </div>
             <button
               v-if="matchesFilter(route) || route.no === currentSlideNo"
               class="prep-row"
@@ -530,6 +555,7 @@ onUnmounted(() => document.documentElement.classList.remove('slidev-prep'))
           <span v-if="isNew" class="prep-chip prep-chip-new" title="From the git history of the deck file">{{ L('New', 'Neu') }} · {{ formatSlideAge(age?.added) }}</span>
           <span v-else-if="isEdited" class="prep-chip prep-chip-edited" title="From the git history of the deck file">{{ L('Edited', 'Geändert') }} · {{ formatSlideAge(age?.changed) }}</span>
           <span v-if="plan?.block" class="prep-head-block">{{ plan.block }}</span>
+          <span v-if="currentPlace.submodule" class="prep-head-block" :title="L('Part of the module', 'Teil des Moduls')">{{ currentPlace.module?.name }} › {{ currentPlace.submodule.name }}</span>
         </div>
         <h1>{{ titleOf(currentSlideRoute) }}</h1>
         <div class="prep-facts">
@@ -995,6 +1021,30 @@ html.dark .prep-root {
   flex-direction: column;
   gap: 1px;
   padding: 2px 0 8px 12px;
+}
+.prep-part {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 8px 2px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid var(--p-line);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--p-dim);
+}
+.prep-part span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prep-part small {
+  font-weight: 400;
+  letter-spacing: 0;
 }
 .prep-row {
   display: flex;
