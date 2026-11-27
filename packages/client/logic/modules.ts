@@ -44,7 +44,7 @@ function moduleInfo(route: SlideRoute) {
   return { key: `f:${filepath}`, name: undefined as string | undefined, num: undefined }
 }
 
-const RE_DIVIDER_LAYOUT = /^(?:subchapter|subsection|section)$/i
+const RE_DIVIDER_LAYOUT = /^(?:subchapter|subsection|section|ws-section)$/i
 
 /**
  * What names the part a slide opens or belongs to: `submodule` / `submodulename`
