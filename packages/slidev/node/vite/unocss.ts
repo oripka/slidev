@@ -112,8 +112,17 @@ export function reuseGeneratedCss(ctx: Pick<UnocssPluginContext, 'uno' | 'tokens
   const uno = ctx.uno
   const generate = uno.generate.bind(uno) as (input: unknown, options?: object) => Promise<unknown>
   const results = new Map<string, { size: number, result: Promise<unknown> }>()
+  // The last result per options and how many utilities it matched. Most new
+  // tokens are prose that matches nothing: the same utilities give the same
+  // sheet, and the old result keeps the layers it has already put together.
+  const sheets = new Map<string, { matched: number, value: unknown }>()
+  let epoch = 0
 
-  ctx.onReload(() => results.clear())
+  ctx.onReload(() => {
+    results.clear()
+    sheets.clear()
+    epoch++
+  })
 
   uno.generate = ((input: unknown, options?: object) => {
     if (input !== ctx.tokens)
@@ -122,7 +131,17 @@ export function reuseGeneratedCss(ctx: Pick<UnocssPluginContext, 'uno' | 'tokens
     const known = results.get(key)
     if (known?.size === ctx.tokens.size)
       return known.result
-    const result = generate(input, options)
+    const started = epoch
+    const result = generate(input, options).then((value: any) => {
+      const matched = value?.matched?.size
+      if (typeof matched !== 'number' || started !== epoch)
+        return value
+      const last = sheets.get(key)
+      if (last?.matched === matched)
+        return last.value
+      sheets.set(key, { matched, value })
+      return value
+    })
     // The safelist joins the tokens at the start of the call: count after it
     const entry = { size: ctx.tokens.size, result }
     results.set(key, entry)
@@ -217,8 +236,17 @@ function filterStyleUpdates(server: ViteDevServer, ctx: UnocssPluginContext, idl
  * only valid for the config it was made with.
  */
 export async function readRejectedTokens(file: string, config: string): Promise<Set<string>> {
+  let text: string | undefined
   try {
-    const cached = JSON.parse(await readFile(file, 'utf-8'))
+    text = await readFile(file, 'utf-8')
+  }
+  catch {}
+  return parseRejectedTokens(text, config)
+}
+
+export function parseRejectedTokens(text: string | undefined, config: string): Set<string> {
+  try {
+    const cached = text ? JSON.parse(text) : undefined
     if (cached?.config === config && Array.isArray(cached.tokens))
       return new Set(cached.tokens.filter((token: unknown) => typeof token === 'string'))
   }
@@ -282,15 +310,56 @@ export function recordUse(tokens: Set<string>, watched: Set<string>): Set<string
   return used
 }
 
+/**
+ * Every word a module brings in joins the token set, and the next stylesheet
+ * run asks the generator about it: a pass over all variants and rules per
+ * word, a few seconds for the prose of a large deck. The words an earlier run
+ * found to generate nothing get that answer up front, in the generator's own
+ * cache (as it stores a miss), so they cost a lookup. Returns how many.
+ */
+export function seedRejectedTokens(uno: { cache: Map<string, unknown> }, rejected: Iterable<string>) {
+  let count = 0
+  for (const token of rejected) {
+    if (!uno.cache.has(token)) {
+      uno.cache.set(token, null)
+      count++
+    }
+  }
+  return count
+}
+
+/**
+ * Token caches of the server's own cache folder, else of the deck's default
+ * one: a server with a cache folder of its own (as PDF exports use) starts
+ * from what the dev server learned instead of from nothing. Writes go to the
+ * server's own folder.
+ */
+async function readTokenCache(server: ViteDevServer, file: string) {
+  const dirs = [server.config.cacheDir, join(server.config.root, 'node_modules/.vite')]
+  for (const dir of new Set(dirs)) {
+    try {
+      return await readFile(join(dir, file), 'utf-8')
+    }
+    catch {}
+  }
+  return undefined
+}
+
 async function prewarmTokens(server: ViteDevServer, ctx: UnocssPluginContext, options: ResolvedSlidevOptions, idle: () => Promise<boolean>) {
   const cacheName = `slidev-unocss-${createHash('sha1').update(options.entry).digest('hex').slice(0, 10)}`
   const cacheFile = join(server.config.cacheDir, `${cacheName}.json`)
   const rejectedFile = join(server.config.cacheDir, `${cacheName}-rejected.json`)
 
+  // Words that generated nothing in an earlier run with this config, before
+  // the first module is transformed
+  const config = fingerprintConfig(ctx.uno)
+  const rejected = parseRejectedTokens(await readTokenCache(server, `${cacheName}-rejected.json`), config)
+  seedRejectedTokens(ctx.uno as unknown as { cache: Map<string, unknown> }, rejected)
+
   // Utilities of the previous run: the first stylesheet is already complete.
   const seeded = new Set<string>()
   try {
-    const cached = JSON.parse(await readFile(cacheFile, 'utf-8'))
+    const cached = JSON.parse(await readTokenCache(server, `${cacheName}.json`) ?? '')
     if (Array.isArray(cached)) {
       for (const token of cached) {
         if (typeof token === 'string' && !ctx.tokens.has(token)) {
@@ -340,9 +409,7 @@ async function prewarmTokens(server: ViteDevServer, ctx: UnocssPluginContext, op
 
     // Most of what the extractors find is prose. Asking the generator about
     // every word takes seconds with a large deck, so the words it turned down
-    // are remembered and only new ones are asked about.
-    const config = fingerprintConfig(ctx.uno)
-    const rejected = await readRejectedTokens(rejectedFile, config)
+    // are remembered and only new ones are asked about (read at the start).
     if (!await idle())
       return
 

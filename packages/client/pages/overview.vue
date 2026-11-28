@@ -57,6 +57,25 @@ function getSlideClicks(route: SlideRoute) {
   return route.meta?.clicks || getClicksContext(route)?.total
 }
 
+// Everything a row reads from this page. Rows render again only when one of
+// these changes: every batch of previews and every scroll step used to render
+// all rows of the deck. The components inside a row update on their own.
+function rowMemo(route: SlideRoute, idx: number) {
+  return [
+    rendered.value.has(idx),
+    selectedSlideNo.value === route.no,
+    activeSlide.value === route,
+    edittingNote.value === route.no,
+    wordCounts.value[idx],
+    getSlideClicks(route),
+    isSlideSkipped(route),
+    isSlidePrintHidden(route),
+    isSlideSolution(route),
+    route.meta?.slide,
+    slideAspect.value,
+  ]
+}
+
 function toggleRoute(route: SlideRoute) {
   if (activeSlide.value === route)
     activeSlide.value = undefined
@@ -151,6 +170,7 @@ onMounted(() => {
           <div
             v-for="(route, idx) of slides"
             :key="route.no"
+            v-memo="[activeBlocks.has(idx), selectedSlideNo === route.no, route.meta?.slide?.title]"
             class="relative"
             style="direction:ltr"
           >
@@ -202,6 +222,7 @@ onMounted(() => {
         v-for="(route, idx) of slides"
         :key="route.no"
         :ref="el => { blocks.set(idx, el as HTMLElement); register(idx, el as HTMLElement) }"
+        v-memo="rowMemo(route, idx)"
         class="slidev-overview-row relative border-t border-main of-hidden flex gap-4 min-h-50 group"
         :class="[idx === 0 ? 'pt5' : '', selectedSlideNo === route.no ? 'bg-primary:5' : '']"
       >

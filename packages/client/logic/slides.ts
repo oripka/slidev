@@ -5,10 +5,26 @@ import { useSlideContext } from '../context'
 
 export { slides }
 
+// First slide per `routeAlias`. One shared computed reads the aliases of all
+// slides once, instead of every lookup walking (and tracking) the whole deck.
+const firstAliasIndex = computed(() => {
+  const map = new Map<unknown, number>()
+  slides.value.forEach((s, idx) => {
+    const alias = s.meta.slide?.frontmatter.routeAlias
+    if (alias != null && !map.has(alias))
+      map.set(alias, idx)
+  })
+  return map
+})
+
+/** The first slide whose number or `routeAlias` matches, as a linear search would find it. */
 export function getSlide(no: number | string) {
-  return slides.value.find(
-    s => (s.no === +no || s.meta.slide?.frontmatter.routeAlias === no),
-  )
+  const list = slides.value
+  const numeric = +no - 1
+  const byNo = Number.isInteger(numeric) && list[numeric]?.no === +no ? numeric : -1
+  const byAlias = firstAliasIndex.value.get(no) ?? -1
+  const idx = byNo >= 0 && byAlias >= 0 ? Math.min(byNo, byAlias) : Math.max(byNo, byAlias)
+  return idx >= 0 ? list[idx] : undefined
 }
 
 export function getSlidePath(

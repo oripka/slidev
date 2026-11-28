@@ -1,8 +1,9 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createGenerator } from 'unocss'
 import { describe, expect, it, vi } from 'vitest'
-import { fingerprintConfig, readRejectedTokens, recordUse, reuseGeneratedCss, selectCachedUtilities, writeRejectedTokens } from '../packages/slidev/node/vite/unocss'
+import { fingerprintConfig, readRejectedTokens, recordUse, reuseGeneratedCss, seedRejectedTokens, selectCachedUtilities, writeRejectedTokens } from '../packages/slidev/node/vite/unocss'
 
 function createContext() {
   const tokens = new Set(['a', 'b'])
@@ -35,6 +36,31 @@ describe('unocss dev: generated css', () => {
     expect(second.matched.has('c')).toBe(true)
     expect(await ctx.uno.generate(tokens)).toBe(second)
     expect(generate).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps the sheet while new tokens match nothing', async () => {
+    const { ctx, tokens, generate, reload } = createContext()
+    // Words starting with "prose" are no utilities
+    generate.mockImplementation(async (input: Set<string> | string[]) => {
+      if (input instanceof Set)
+        input.add('safe')
+      return { matched: new Set([...input].filter(token => !token.startsWith('prose'))) }
+    })
+    const first = await ctx.uno.generate(tokens)
+    tokens.add('prose1')
+    expect(await ctx.uno.generate(tokens)).toBe(first)
+    tokens.add('prose2')
+    expect(await ctx.uno.generate(tokens)).toBe(first)
+    expect(generate).toHaveBeenCalledTimes(3)
+
+    tokens.add('c')
+    const second = await ctx.uno.generate(tokens)
+    expect(second).not.toBe(first)
+    expect(second.matched.has('c')).toBe(true)
+
+    // Not across a config reload
+    reload()
+    expect(await ctx.uno.generate(tokens)).not.toBe(second)
   })
 
   it('shares a run that is still in flight', async () => {
@@ -123,6 +149,19 @@ describe('unocss dev: token caches', () => {
   it('never matches when the config cannot be read', () => {
     const config = { count: 1n }
     expect(fingerprintConfig({ config })).toMatch(/^unknown-/)
+  })
+
+  it('answers known non-utilities from the generator cache', async () => {
+    const uno = await createGenerator({ rules: [['flex', { display: 'flex' }]] })
+    // A known answer stays as it is
+    await uno.generate(new Set(['flex']))
+    expect(seedRejectedTokens(uno, ['the', 'slide', 'the', 'flex'])).toBe(2)
+    const matchVariants = vi.spyOn(uno, 'matchVariants')
+    const { matched, css } = await uno.generate(new Set(['the', 'slide', 'flex', 'word']), { preflights: false })
+    expect([...matched]).toEqual(['flex'])
+    expect(css).toContain('display:flex')
+    // Only the unknown word went through the generator
+    expect(new Set(matchVariants.mock.calls.map(call => call[0]))).toEqual(new Set(['word']))
   })
 
   it('keeps the list for the config it was made with', async () => {
