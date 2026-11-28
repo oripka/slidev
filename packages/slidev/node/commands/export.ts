@@ -144,6 +144,10 @@ function createSlidevProgress(indeterminate = false) {
 // Wait until the page is really ready to print instead of sleeping for a fixed time: no request
 // in flight for a moment (slide chunks, images, data fetched by components), web fonts loaded,
 // every image loaded and two frames painted. (Chrome decodes images when it prints.) A fixed `--wait` still follows as a floor.
+const RE_SLIDE_URL = /__slidev_\d+\.md|\/@slidev\/slides/
+const RE_IMAGE_URL = /\.(?:webp|png|jpe?g|svg|gif)(?:\?|$)/
+const RE_VUE_URL = /\.vue(?:\?|$)/
+
 // SLIDEV_EXPORT_TIMING=1 prints how long each phase of an export takes.
 const exportT0 = Date.now()
 function phase(name: string) {
@@ -155,10 +159,14 @@ function trackRequests(page: any) {
   let inflight = 0
   let lastChange = Date.now()
   const recent: string[] = []
+  const kinds: Record<string, number> = {}
   const up = (request: any) => {
     inflight++
     lastChange = Date.now()
-    recent.push(request?.url?.() ?? '')
+    const url: string = request?.url?.() ?? ''
+    recent.push(url)
+    const kind = url.includes('__uno') ? 'uno-css' : url.includes('type=style') ? 'vue-style' : RE_SLIDE_URL.test(url) ? 'slide' : RE_IMAGE_URL.test(url) ? 'image' : RE_VUE_URL.test(url) ? 'vue' : 'other'
+    kinds[kind] = (kinds[kind] ?? 0) + 1
     if (recent.length > 20)
       recent.shift()
   }
@@ -169,10 +177,10 @@ function trackRequests(page: any) {
   page.on('request', up)
   page.on('requestfinished', down)
   page.on('requestfailed', down)
-  return () => ({ inflight, quietFor: Date.now() - lastChange, recent })
+  return () => ({ inflight, quietFor: Date.now() - lastChange, recent, kinds })
 }
 
-async function waitForQuietPage(page: any, requests: () => { inflight: number, quietFor: number, recent: string[] }, maxMs: number) {
+async function waitForQuietPage(page: any, requests: () => { inflight: number, quietFor: number, recent: string[], kinds: Record<string, number> }, maxMs: number) {
   const start = Date.now()
   while (Date.now() - start < maxMs) {
     const { inflight, quietFor } = requests()
@@ -539,6 +547,10 @@ export async function exportSlides({
       await Promise.all(tabs.map(t => t.p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))))
       if (wait)
         await page.waitForTimeout(wait)
+      if (process.env.SLIDEV_EXPORT_DEBUG) {
+        for (const t of tabs)
+          console.warn('[export] requests', t.label, JSON.stringify(t.req().kinds))
+      }
       const parts = await Promise.all(tabs.map(t => t.p.pdf(pdfOptions)))
       phase('handout: parts printed')
       await mergePdfParts(parts, handoutOut)

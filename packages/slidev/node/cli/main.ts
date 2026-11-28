@@ -21,6 +21,7 @@ import { parser } from '../parser'
 import { getRoots, isInstalledGlobally, resolveEntry } from '../resolver'
 import setupPreparser from '../setups/preparser'
 import { updateFrontmatterPatch } from '../utils'
+import { VIRTUAL_SLIDE_PREFIX } from '../virtual/slides'
 
 const RE_NODE_MODULES_OR_GIT = /node_modules|\.git/
 
@@ -454,6 +455,36 @@ cli.command(
   },
 )
 
+// Before an export opens its pages, compile every slide and what it imports (layouts,
+// components). UnoCSS then knows every class up front, so each page loads one complete
+// stylesheet instead of being sent dozens of updates (and recomputing all styles each time)
+// while other slides compile. Output is the same; only the order of the work changes.
+async function warmSlideModules(server: ViteDevServer, count: number, entry: string) {
+  const start = Date.now()
+  const seen = new Set<string>()
+  const queue: string[] = [entry, ...Array.from({ length: count }, (_, i) => `${VIRTUAL_SLIDE_PREFIX}${i + 1}/md`)]
+  const worker = async () => {
+    while (queue.length) {
+      const url = queue.shift()!
+      if (seen.has(url))
+        continue
+      seen.add(url)
+      try {
+        await server.transformRequest(url)
+        const mod = await server.moduleGraph.getModuleByUrl(url)
+        for (const dep of mod?.importedModules ?? []) {
+          if (dep.url && !seen.has(dep.url) && !dep.url.includes('node_modules') && !dep.url.startsWith('/@id/'))
+            queue.push(dep.url)
+        }
+      }
+      catch {}
+    }
+  }
+  await Promise.all(Array.from({ length: 8 }, worker))
+  if (process.env.SLIDEV_EXPORT_TIMING)
+    console.warn(`[export-timing] warmed ${seen.size} modules in ${((Date.now() - start) / 1000).toFixed(1)}s`)
+}
+
 cli.command(
   'export [entry..]',
   'Export slides to PDF',
@@ -490,6 +521,8 @@ cli.command(
         await server.listen(candidatePort)
         const port = getViteServerPort(server)
         printInfo(options)
+        if (process.env.SLIDEV_EXPORT_WARM !== '0')
+          await warmSlideModules(server, options.data.slides.length, `/@fs${path.join(options.clientRoot, 'main.ts')}`)
         const result = await exportSlides({
           port,
           ...getExportOptions({ ...args, entry: entryFile }, options),
