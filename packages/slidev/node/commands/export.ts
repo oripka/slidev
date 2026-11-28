@@ -141,6 +141,47 @@ function createSlidevProgress(indeterminate = false) {
   }
 }
 
+// Wait until the page is really ready to print instead of sleeping for a fixed time: no request
+// in flight for a moment (slide chunks, images, data fetched by components), web fonts loaded,
+// every image decoded and two frames painted. A fixed `--wait` still follows as a floor.
+function trackRequests(page: any) {
+  let inflight = 0
+  let lastChange = Date.now()
+  const up = () => {
+    inflight++
+    lastChange = Date.now()
+  }
+  const down = () => {
+    inflight = Math.max(0, inflight - 1)
+    lastChange = Date.now()
+  }
+  page.on('request', up)
+  page.on('requestfinished', down)
+  page.on('requestfailed', down)
+  return () => ({ inflight, quietFor: Date.now() - lastChange })
+}
+
+async function waitForQuietPage(page: any, requests: () => { inflight: number, quietFor: number }, maxMs: number) {
+  const start = Date.now()
+  while (Date.now() - start < maxMs) {
+    const { inflight, quietFor } = requests()
+    if (inflight === 0 && quietFor >= 1000)
+      break
+    await page.waitForTimeout(200)
+  }
+  await page.evaluate(async () => {
+    await (document as any).fonts?.ready
+    await Promise.all(Array.from(document.images)
+      .filter(img => !img.complete)
+      .map(img => new Promise((resolve) => {
+        img.addEventListener('load', resolve, { once: true })
+        img.addEventListener('error', resolve, { once: true })
+      })))
+    await Promise.all(Array.from(document.images).map(img => img.decode?.().catch(() => {})))
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  }).catch(() => {})
+}
+
 export async function exportNotes({
   port = 18724,
   base = '/',
@@ -246,6 +287,7 @@ export async function exportSlides({
     deviceScaleFactor: handout ? 1 : scale,
   })
   const page = await context.newPage()
+  const requests = trackRequests(page)
   const progress = createSlidevProgress(!perSlide)
   progress.start(pages.length)
 
@@ -360,6 +402,7 @@ export async function exportSlides({
     if (remainingLoaders > 0)
       throw new Error(`Handout export aborted: ${remainingLoaders} slide preview(s) still loading`)
 
+    await waitForQuietPage(page, requests, Math.min(timeout, 60000))
     if (wait)
       await page.waitForTimeout(wait)
     await page.pdf({
@@ -475,7 +518,8 @@ export async function exportSlides({
         await element.evaluate(node => node.style.display = 'none')
       }
     }
-    // Wait for the given time
+    // Wait until requests, fonts and images have settled, then for the given time
+    await waitForQuietPage(page, requests, Math.min(timeout, 60000))
     if (wait)
       await page.waitForTimeout(wait)
   }
