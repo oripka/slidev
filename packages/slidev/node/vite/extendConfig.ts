@@ -11,6 +11,7 @@ import { VIRTUAL_SLIDE_PREFIX } from '../virtual/slides'
 const RE_SLIDEV_CLIENT = /^@slidev\/client$/
 const RE_SLIDEV_CLIENT_SUBPATH = /^@slidev\/client\/(.*)/
 const RE_SLIDEV_VIRTUAL = /^#slidev\/(.*)/
+const RE_VUE_DEVTOOLS_API = /^@vue\/devtools-api$/
 const RE_MONACO_EDITOR = /\/monaco-editor(?:-core)?\//
 const RE_VUEUSE_CORE = /^@vueuse\/core$/
 const RE_VUEUSE_SHARED = /^@vueuse\/shared$/
@@ -132,6 +133,10 @@ export function createConfigPlugin(options: ResolvedSlidevOptions): Plugin {
               find: 'vue',
               replacement: await resolveImportPath('vue/dist/vue.esm-bundler.js', true),
             },
+            // Dev only: keep the devtools code out of the first load (logic/devtools-stub.ts).
+            ...(options.mode === 'dev'
+              ? [{ find: RE_VUE_DEVTOOLS_API, replacement: `${toAtFS(options.clientRoot)}/logic/devtools-stub.ts` }]
+              : []),
             ...vueuseAlias,
             ...(isInstalledGlobally.value
               ? await Promise.all(INCLUDE_GLOBAL.map(async dep => ({
