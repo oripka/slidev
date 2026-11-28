@@ -418,7 +418,7 @@ const useNavState = createSharedComposable((): SlidevContextNavState => {
   }
 })
 
-export const useNav = createSharedComposable((): SlidevContextNavFull => {
+const useSharedNav = createSharedComposable((): SlidevContextNavFull => {
   const state = useNavState()
   const router = useRouter()
 
@@ -462,3 +462,9 @@ export const useNav = createSharedComposable((): SlidevContextNavFull => {
     ...state,
   }
 })
+
+// HMR re-runs this module for the updated slide. Keep the nav created in `setupRoot()`.
+// Ported from upstream #2839 (6cfe08a7); the fork keeps a single shared nav without a slide-local one.
+export const useNav: typeof useSharedNav = import.meta.hot
+  ? (import.meta.hot.data.useSharedNav ??= useSharedNav)
+  : useSharedNav
