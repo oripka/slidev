@@ -143,13 +143,24 @@ function createSlidevProgress(indeterminate = false) {
 
 // Wait until the page is really ready to print instead of sleeping for a fixed time: no request
 // in flight for a moment (slide chunks, images, data fetched by components), web fonts loaded,
-// every image decoded and two frames painted. A fixed `--wait` still follows as a floor.
+// every image loaded and two frames painted. (Chrome decodes images when it prints.) A fixed `--wait` still follows as a floor.
+// SLIDEV_EXPORT_TIMING=1 prints how long each phase of an export takes.
+const exportT0 = Date.now()
+function phase(name: string) {
+  if (process.env.SLIDEV_EXPORT_TIMING)
+    console.warn(`[export-timing] ${((Date.now() - exportT0) / 1000).toFixed(1)}s ${name}`)
+}
+
 function trackRequests(page: any) {
   let inflight = 0
   let lastChange = Date.now()
-  const up = () => {
+  const recent: string[] = []
+  const up = (request: any) => {
     inflight++
     lastChange = Date.now()
+    recent.push(request?.url?.() ?? '')
+    if (recent.length > 20)
+      recent.shift()
   }
   const down = () => {
     inflight = Math.max(0, inflight - 1)
@@ -158,10 +169,10 @@ function trackRequests(page: any) {
   page.on('request', up)
   page.on('requestfinished', down)
   page.on('requestfailed', down)
-  return () => ({ inflight, quietFor: Date.now() - lastChange })
+  return () => ({ inflight, quietFor: Date.now() - lastChange, recent })
 }
 
-async function waitForQuietPage(page: any, requests: () => { inflight: number, quietFor: number }, maxMs: number) {
+async function waitForQuietPage(page: any, requests: () => { inflight: number, quietFor: number, recent: string[] }, maxMs: number) {
   const start = Date.now()
   while (Date.now() - start < maxMs) {
     const { inflight, quietFor } = requests()
@@ -169,6 +180,8 @@ async function waitForQuietPage(page: any, requests: () => { inflight: number, q
       break
     await page.waitForTimeout(200)
   }
+  if (process.env.SLIDEV_EXPORT_DEBUG && Date.now() - start >= maxMs)
+    console.warn('[export] page did not go quiet; recent requests:', requests().recent.slice(-8).join(' | '))
   await page.evaluate(async () => {
     await (document as any).fonts?.ready
     await Promise.all(Array.from(document.images)
@@ -177,9 +190,42 @@ async function waitForQuietPage(page: any, requests: () => { inflight: number, q
         img.addEventListener('load', resolve, { once: true })
         img.addEventListener('error', resolve, { once: true })
       })))
-    await Promise.all(Array.from(document.images).map(img => img.decode?.().catch(() => {})))
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
   }).catch(() => {})
+}
+
+// Merge PDF parts in order. qpdf does it in seconds; pdf-lib (pure JS) is the fallback and needs
+// minutes for a handout of a thousand pages and more.
+async function mergePdfParts(parts: Uint8Array[], out: string) {
+  const dir = await fs.mkdtemp(path.join(dirname(out), '.parts-'))
+  try {
+    const files = await Promise.all(parts.map(async (part, i) => {
+      const file = path.join(dir, `${String(i).padStart(3, '0')}.pdf`)
+      await fs.writeFile(file, part)
+      return file
+    }))
+    const { execFile } = await import('node:child_process')
+    await new Promise<void>((resolve, reject) => {
+      execFile('qpdf', ['--empty', '--pages', ...files, '--', out], { maxBuffer: 1 << 24 }, (error) => {
+        if (error)
+          reject(error)
+        else
+          resolve()
+      })
+    })
+  }
+  catch {
+    const merged = await PDFDocument.create()
+    for (const part of parts) {
+      const doc = await PDFDocument.load(part)
+      const copied = await merged.copyPages(doc, doc.getPageIndices())
+      copied.forEach(pg => merged.addPage(pg))
+    }
+    await fs.writeFile(out, await merged.save())
+  }
+  finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
 }
 
 export async function exportNotes({
@@ -306,113 +352,198 @@ export async function exportSlides({
       qs.set('cover', 'true')
     if (includeEnding)
       qs.set('ending', 'true')
-    const handoutQuery = `?${qs.toString()}`
-    const handoutPath = routerMode === 'hash'
-      ? `http://localhost:${port}${base}${handoutQuery}#/handout`
-      : `http://localhost:${port}${base}handout${handoutQuery}`
-    // Avoid hanging on networkidle due to dev server websockets; prefer 'load'
-    const gotoWaitUntil = (waitUntil === 'networkidle' || !waitUntil) ? 'load' : waitUntil
-    await page.goto(handoutPath, { waitUntil: gotoWaitUntil, timeout })
-    if (gotoWaitUntil)
-      await page.waitForLoadState(gotoWaitUntil)
-    // For handouts, use print media and a light color scheme to avoid dark backgrounds
-    await page.emulateMedia({ colorScheme: 'light', media: 'print' })
-    // Ensure the app has switched to print mode (adds `html.print`)
-    try {
-      await page.waitForSelector('html.print', { state: 'attached', timeout: 5000 })
-    }
-    catch {}
-    // Wait until the handout pages are rendered (best-effort, non-blocking)
-    try {
-      // Limit how long we wait for initial container
-      await page.waitForSelector('#print-content', { state: 'attached', timeout: Math.min(timeout, 10000) })
-
-      // Wait for the handout DOM to settle. This avoids printing during a Vite
-      // dependency optimization reload, which can otherwise produce tiny/blank PDFs.
-      const settleStart = Date.now()
-      let stableChecks = 0
-      let lastSignature = ''
-      while (Date.now() - settleStart < timeout) {
-        const snapshot = await page.evaluate(() => {
-          const pages = document.querySelectorAll('.slidev-handout-page').length
-          const loaders = document.querySelectorAll('.slidev-slide-loading').length
-          const pending = document.querySelectorAll('[data-handout-pagination-ready="false"]').length
-          const readyState = document.readyState
-          const textLength = document.body?.textContent?.trim().length || 0
-          return { pages, loaders, pending, readyState, textLength }
-        })
-
-        const isReady = snapshot.readyState === 'complete'
-          && snapshot.pages > 0
-          && snapshot.loaders === 0
-          && snapshot.pending === 0
-          && snapshot.textLength > 50
-
-        const signature = JSON.stringify(snapshot)
-        if (isReady) {
-          stableChecks = signature === lastSignature ? stableChecks + 1 : 1
-          if (stableChecks >= 4)
-            break
-        }
-        else {
-          stableChecks = 0
-        }
-
-        lastSignature = signature
-        await page.waitForTimeout(500)
+    // Open the handout route in one tab and wait until every slide of it is rendered and settled.
+    const openHandout = async (p: typeof page, req: typeof requests, q: URLSearchParams, label = '') => {
+      const handoutQuery = `?${q.toString()}`
+      const handoutPath = routerMode === 'hash'
+        ? `http://localhost:${port}${base}${handoutQuery}#/handout`
+        : `http://localhost:${port}${base}handout${handoutQuery}`
+      // Avoid hanging on networkidle due to dev server websockets; prefer 'load'
+      const gotoWaitUntil = (waitUntil === 'networkidle' || !waitUntil) ? 'load' : waitUntil
+      phase(`handout: open page${label}`)
+      await p.goto(handoutPath, { waitUntil: gotoWaitUntil, timeout })
+      phase(`handout: page loaded${label}`)
+      if (gotoWaitUntil)
+        await p.waitForLoadState(gotoWaitUntil)
+      // For handouts, use print media and a light color scheme to avoid dark backgrounds
+      await p.emulateMedia({ colorScheme: 'light', media: 'print' })
+      // Ensure the app has switched to print mode (adds `html.print`)
+      try {
+        await p.waitForSelector('html.print', { state: 'attached', timeout: 5000 })
       }
+      catch {}
+      // Wait until the handout pages are rendered (best-effort, non-blocking)
+      try {
+        // Limit how long we wait for initial container
+        await p.waitForSelector('#print-content', { state: 'attached', timeout: Math.min(timeout, 10000) })
 
-      if (stableChecks < 4) {
-        const snapshot = await page.evaluate(() => ({
-          pages: document.querySelectorAll('.slidev-handout-page').length,
-          loaders: document.querySelectorAll('.slidev-slide-loading').length,
-          pending: document.querySelectorAll('[data-handout-pagination-ready="false"]').length,
-          readyState: document.readyState,
-          textLength: document.body?.textContent?.trim().length || 0,
-        }))
-        throw new Error(`Handout export aborted: handout DOM did not settle (${JSON.stringify(snapshot)})`)
-      }
-
-      // Check for "data-waitfor" attribute and wait for given element to be loaded
-      const waitForElements = page.locator('#print-content [data-waitfor]')
-      const waitForCount = await waitForElements.count()
-      for (let index = 0; index < waitForCount; index++) {
-        const element = waitForElements.nth(index)
-        const attribute = await element.getAttribute('data-waitfor')
-        if (attribute) {
-          await element.locator(attribute).waitFor({ state: 'visible' }).catch((e) => {
-            console.error(e)
-            process.exitCode = 1
+        // Wait for the handout DOM to settle. This avoids printing during a Vite
+        // dependency optimization reload, which can otherwise produce tiny/blank PDFs.
+        const settleStart = Date.now()
+        let stableChecks = 0
+        let lastSignature = ''
+        while (Date.now() - settleStart < timeout) {
+          const snapshot = await p.evaluate(() => {
+            const pages = document.querySelectorAll('.slidev-handout-page').length
+            const loaders = document.querySelectorAll('.slidev-slide-loading').length
+            const pending = document.querySelectorAll('[data-handout-pagination-ready="false"]').length
+            const readyState = document.readyState
+            const textLength = document.body?.textContent?.trim().length || 0
+            return { pages, loaders, pending, readyState, textLength }
           })
+
+          const isReady = snapshot.readyState === 'complete'
+            && snapshot.pages > 0
+            && snapshot.loaders === 0
+            && snapshot.pending === 0
+            && snapshot.textLength > 50
+
+          const signature = JSON.stringify(snapshot)
+          if (isReady) {
+            stableChecks = signature === lastSignature ? stableChecks + 1 : 1
+            if (stableChecks >= 4)
+              break
+          }
+          else {
+            stableChecks = 0
+          }
+
+          lastSignature = signature
+          await p.waitForTimeout(500)
         }
+
+        if (stableChecks < 4) {
+          const snapshot = await p.evaluate(() => ({
+            pages: document.querySelectorAll('.slidev-handout-page').length,
+            loaders: document.querySelectorAll('.slidev-slide-loading').length,
+            pending: document.querySelectorAll('[data-handout-pagination-ready="false"]').length,
+            readyState: document.readyState,
+            textLength: document.body?.textContent?.trim().length || 0,
+          }))
+          throw new Error(`Handout export aborted: handout DOM did not settle${label} (${JSON.stringify(snapshot)})`)
+        }
+
+        // Check for "data-waitfor" attribute and wait for given element to be loaded
+        const waitForElements = p.locator('#print-content [data-waitfor]')
+        const waitForCount = await waitForElements.count()
+        for (let index = 0; index < waitForCount; index++) {
+          const element = waitForElements.nth(index)
+          const attribute = await element.getAttribute('data-waitfor')
+          if (attribute) {
+            await element.locator(attribute).waitFor({ state: 'visible' }).catch((e) => {
+              console.error(e)
+              process.exitCode = 1
+            })
+          }
+        }
+
+        // Wait for frames to load
+        const frames = p.frames()
+        await Promise.all(frames.map(frame => frame.waitForLoadState().catch(() => {})))
       }
+      catch {}
 
-      // Wait for frames to load
-      const frames = page.frames()
-      await Promise.all(frames.map(frame => frame.waitForLoadState().catch(() => {})))
+      const loaderWaitStart = Date.now()
+      let remainingLoaders = await p.locator('.slidev-slide-loading').count().catch(() => 0)
+      while (remainingLoaders > 0 && Date.now() - loaderWaitStart < timeout) {
+        await p.waitForTimeout(500)
+        remainingLoaders = await p.locator('.slidev-slide-loading').count().catch(() => 0)
+      }
+      if (remainingLoaders > 0)
+        throw new Error(`Handout export aborted: ${remainingLoaders} slide preview(s) still loading${label}`)
+
+      phase(`handout: all slides rendered${label}`)
+      await waitForQuietPage(p, req, Math.min(timeout, 60000))
+      phase(`handout: page quiet${label}`)
     }
-    catch {}
 
-    const loaderWaitStart = Date.now()
-    let remainingLoaders = await page.locator('.slidev-slide-loading').count().catch(() => 0)
-    while (remainingLoaders > 0 && Date.now() - loaderWaitStart < timeout) {
-      await page.waitForTimeout(500)
-      remainingLoaders = await page.locator('.slidev-slide-loading').count().catch(() => 0)
-    }
-    if (remainingLoaders > 0)
-      throw new Error(`Handout export aborted: ${remainingLoaders} slide preview(s) still loading`)
-
-    await waitForQuietPage(page, requests, Math.min(timeout, 60000))
-    if (wait)
-      await page.waitForTimeout(wait)
-    await page.pdf({
+    const pdfOptions = {
       width: `${handoutConfig.widthMm}mm`,
       height: `${handoutConfig.heightMm}mm`,
-      path: handoutOut,
       margin: { left: 0, top: 0, right: 0, bottom: 0 },
       printBackground: true,
       preferCSSPageSize: true,
-    })
+    }
+
+    // A large deck renders much faster in parts: each tab lays out a fraction of the pages, the
+    // tabs run in parallel, and the parts are numbered on and merged into one PDF. Same pages,
+    // same order, same numbers. SLIDEV_EXPORT_SHARDS sets the number of parts (1 = one tab).
+    const shardCount = Math.max(1, Math.min(
+      Number(process.env.SLIDEV_EXPORT_SHARDS) || Math.min(8, Math.ceil(pages.length / 140)),
+      Math.ceil(pages.length / 20) || 1,
+      16,
+    ))
+    if (shardCount === 1 || range) {
+      await openHandout(page, requests, qs)
+      if (wait)
+        await page.waitForTimeout(wait)
+      await page.pdf({ ...pdfOptions, path: handoutOut })
+    }
+    else {
+      // Split by printable slides, but let the parts cover every slide number without gaps: the
+      // client decides what is printed (a skipped slide with `print: true` is), not this list.
+      const size = Math.ceil(pages.length / shardCount)
+      const ends = Array.from({ length: shardCount }, (_, i) => pages[Math.min(pages.length, (i + 1) * size) - 1])
+        .filter((v, i, arr) => v != null && arr.indexOf(v) === i)
+      ends[ends.length - 1] = total
+      const chunks = ends.map((end, i) => [i === 0 ? 1 : ends[i - 1] + 1, end])
+      const tabs = await Promise.all(chunks.map(async (chunk, i) => {
+        const p = i === 0 ? page : await context.newPage()
+        const req = i === 0 ? requests : trackRequests(p)
+        const q = new URLSearchParams()
+        q.set('print', 'true')
+        q.set('range', `${chunk[0]}-${chunk[1]}`)
+        if (includeCover && i === 0)
+          q.set('cover', 'true')
+        if (includeEnding && i === chunks.length - 1)
+          q.set('ending', 'true')
+        return { p, req, q, label: ` (part ${i + 1}/${chunks.length})` }
+      }))
+      await Promise.all(tabs.map(t => openHandout(t.p, t.req, t.q, t.label)))
+      if (process.env.SLIDEV_EXPORT_DEBUG) {
+        for (const t of tabs) {
+          console.warn(t.label, t.q.toString(), await t.p.evaluate(() => {
+            const pc = document.querySelector('#print-content')
+            const kids = Array.from(pc?.children ?? []).slice(0, 3) as HTMLElement[]
+            return kids.map(k => `${k.className} h=${k.getBoundingClientRect().height} pages=${k.querySelectorAll('.slidev-handout-page').length}`).join(' || ')
+          }))
+        }
+      }
+      // Number the parts on: each part starts after the pages of the parts before it.
+      let start = 1
+      for (const t of tabs) {
+        await t.p.evaluate((n: number) => (window as any).__slidevHandout?.setStart(n), start)
+        const count = await t.p.evaluate(() => (window as any).__slidevHandout?.pageCount() ?? 0)
+        phase(`handout: ${t.q.get('range')} = ${count} pages${t.label}`)
+        start += count
+      }
+      // All tabs share one server: a slide loading in one tab regenerates the stylesheet of all of
+      // them. Print only when every tab has been quiet at the same time.
+      for (const deadline = Date.now() + 60000; Date.now() < deadline;) {
+        if (tabs.every((t) => {
+          const r = t.req()
+          return r.inflight === 0 && r.quietFor >= 1000
+        })) {
+          break
+        }
+        await page.waitForTimeout(200)
+      }
+      // The last page of a part breaks after itself; in one tab the next slide follows, at the end
+      // of a part Chrome would print an empty page. The final part keeps it (the ending follows).
+      await Promise.all(tabs.slice(0, -1).map(t => t.p.evaluate(() => {
+        const breaks = document.querySelectorAll<HTMLElement>('.break-after-page')
+        const last = breaks[breaks.length - 1]
+        if (last)
+          last.style.setProperty('break-after', 'auto', 'important')
+      })))
+      await Promise.all(tabs.map(t => t.p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))))
+      if (wait)
+        await page.waitForTimeout(wait)
+      const parts = await Promise.all(tabs.map(t => t.p.pdf(pdfOptions)))
+      phase('handout: parts printed')
+      await mergePdfParts(parts, handoutOut)
+    }
+    phase('handout: pdf written')
     progress.stop()
     browser.close()
     const relativeOutput = slash(relative('.', handoutOut))

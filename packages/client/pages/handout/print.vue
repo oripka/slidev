@@ -28,10 +28,21 @@ const endingRoot = ref<HTMLElement | null>(null)
 const pageOffset = ref(0)
 const endingPageCount = ref(0)
 const slidePageCount = ref(printRange.value.length)
+// Pages printed before this tab: set by the PDF export when it renders a large deck in parts.
+const partOffset = ref(0)
 
 const endingPageDisplayCount = computed(() => includeEnding.value ? endingPageCount.value : 0)
-const endingPageStart = computed(() => pageOffset.value + slidePageCount.value + 1)
-const totalPageCount = computed(() => pageOffset.value + slidePageCount.value + endingPageDisplayCount.value)
+const endingPageStart = computed(() => partOffset.value + pageOffset.value + slidePageCount.value + 1)
+const totalPageCount = computed(() => partOffset.value + pageOffset.value + slidePageCount.value + endingPageDisplayCount.value)
+
+if (typeof window !== 'undefined') {
+  (window as any).__slidevHandout = {
+    pageCount: () => pageOffset.value + slidePageCount.value + endingPageDisplayCount.value,
+    setStart: (n: number) => {
+      partOffset.value = Math.max(0, n - 1)
+    },
+  }
+}
 
 watchEffect(() => {
   const html = document.body.parentNode as HTMLElement
@@ -128,7 +139,7 @@ watch(includeEnding, async () => {
     <PrintContainerHandout
       class="w-full h-full"
       :width="rootWidth || windowSize.width.value"
-      :page-offset="pageOffset"
+      :page-offset="partOffset + pageOffset"
       @page-count-change="slidePageCount = $event"
     />
     <div v-if="includeEnding" ref="endingRoot" class="slidev-handout-extra-root">
