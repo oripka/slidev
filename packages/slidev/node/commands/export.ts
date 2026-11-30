@@ -8,7 +8,6 @@ import { clearUndefined, ensureSuffix, slash } from '@antfu/utils'
 import { outlinePdfFactory } from '@lillallol/outline-pdf'
 import { parseRangeString } from '@slidev/parser/core'
 import { blue, cyan, dim, green, yellow } from 'ansis'
-import { Presets, SingleBar } from 'cli-progress'
 import { resolve } from 'mlly'
 import * as pdfLib from 'pdf-lib'
 import { PDFDocument } from 'pdf-lib'
@@ -109,34 +108,41 @@ function createSlidevProgress(indeterminate = false) {
   function getSpinner(n = 0) {
     return [cyan('●'), green('◆'), blue('■'), yellow('▲')][n % 4]
   }
+  const tty = process.stdout.isTTY
   let current = 0
+  let total = 0
   let spinner = 0
   let timer: any
 
-  const progress = new SingleBar({
-    clearOnComplete: true,
-    hideCursor: true,
-    format: `  {spin} ${yellow('rendering')}${indeterminate ? dim(yellow('...')) : ' {bar} {value}/{total}'}`,
-    linewrap: false,
-    barsize: 30,
-  }, Presets.shades_grey)
+  function draw() {
+    if (!tty)
+      return
+    const width = 30
+    const filled = total ? Math.round(width * Math.min(current, total) / total) : 0
+    const bar = indeterminate ? dim(yellow('...')) : ` ${'█'.repeat(filled)}${dim('░'.repeat(width - filled))} ${current}/${total}`
+    process.stdout.write(`\r\x1B[2K  ${getSpinner(spinner)} ${yellow('rendering')}${bar}`)
+  }
 
   return {
-    bar: progress,
-    start(total: number) {
-      progress.start(total, 0, { spin: getSpinner(spinner) })
+    start(n: number) {
+      total = n
+      current = 0
+      if (tty)
+        process.stdout.write('\x1B[?25l')
+      draw()
       timer = setInterval(() => {
         spinner += 1
-        progress.update(current, { spin: getSpinner(spinner) })
+        draw()
       }, 200)
     },
     update(v: number) {
       current = v
-      progress.update(v, { spin: getSpinner(spinner) })
+      draw()
     },
     stop() {
       clearInterval(timer)
-      progress.stop()
+      if (tty)
+        process.stdout.write('\r\x1B[2K\x1B[?25h')
     },
   }
 }

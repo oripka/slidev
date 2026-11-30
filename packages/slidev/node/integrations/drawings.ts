@@ -2,7 +2,7 @@ import type { ResolvedSlidevOptions } from '@slidev/types'
 import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import fg from 'fast-glob'
+import { glob } from 'tinyglobby'
 
 function resolveDrawingsDir(options: ResolvedSlidevOptions): string | undefined {
   return options.data.config.drawings.persist
@@ -18,11 +18,10 @@ export async function loadDrawings(options: ResolvedSlidevOptions) {
   if (!dir || !existsSync(dir))
     return {}
 
-  const files = await fg('*.svg', {
+  const files = await glob('*.svg', {
     onlyFiles: true,
     cwd: dir,
     absolute: true,
-    suppressErrors: true,
   })
 
   const obj: Record<string, string> = {}

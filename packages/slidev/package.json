@@ -67,12 +67,8 @@
     "@vitejs/plugin-vue": "catalog:prod",
     "ansis": "catalog:prod",
     "chokidar": "catalog:prod",
-    "cli-progress": "catalog:prod",
-    "connect": "catalog:prod",
     "fast-deep-equal": "catalog:prod",
-    "fast-glob": "catalog:prod",
     "get-port-please": "catalog:prod",
-    "htmlparser2": "catalog:prod",
     "jiti": "catalog:prod",
     "katex": "catalog:frontend",
     "local-pkg": "catalog:prod",
@@ -81,7 +77,6 @@
     "markdown-exit": "catalog:prod",
     "mlly": "catalog:prod",
     "obug": "catalog:prod",
-    "open": "catalog:prod",
     "pdf-lib": "catalog:prod",
     "picomatch": "catalog:prod",
     "postcss-nested": "catalog:dev",
@@ -91,6 +86,7 @@
     "shiki": "catalog:frontend",
     "sirv": "catalog:prod",
     "source-map-js": "catalog:prod",
+    "tinyglobby": "catalog:prod",
     "unhead": "catalog:frontend",
     "unplugin-icons": "catalog:prod",
     "unplugin-vue-components": "catalog:prod",
@@ -101,8 +97,7 @@
     "vite-plugin-vue-server-ref": "catalog:prod",
     "vitefu": "catalog:dev",
     "vue": "catalog:frontend",
-    "yaml": "catalog:prod",
-    "yargs": "catalog:prod"
+    "yaml": "catalog:prod"
   },
   "devDependencies": {
     "@hedgedoc/markdown-it-plugins": "catalog:prod",

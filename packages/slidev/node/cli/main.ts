@@ -1,7 +1,6 @@
-import type { ResolvedSlidevOptions, SlidevConfig, SlidevData } from '@slidev/types'
+import type { BuildArgs, ResolvedSlidevOptions, SlidevConfig, SlidevData } from '@slidev/types'
 import type { LogLevel, ViteDevServer } from 'vite'
-import type { Argv } from 'yargs'
-import { exec } from 'node:child_process'
+import { exec, spawn } from 'node:child_process'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -11,9 +10,9 @@ import { verifyConfig } from '@slidev/parser'
 import { blue, bold, cyan, cyanBright, dim, gray, green, underline, yellow } from 'ansis'
 import equal from 'fast-deep-equal'
 import { getPort } from 'get-port-please'
-import openBrowser from 'open'
-import yargs from 'yargs'
 import { version } from '../../package.json'
+import type { CommandSpec, OptionsSpec } from './args'
+import { runCli } from './args'
 import { createServer } from '../commands/serve'
 import { getThemeMeta, resolveTheme } from '../integrations/themes'
 import { resolveOptions } from '../options'
@@ -52,59 +51,44 @@ const FILES_CHANGE_RESTART = [
 
 setupPreparser()
 
-const cli = yargs(process.argv.slice(2))
-  .scriptName('slidev')
-  .usage('$0 [args]')
-  .version(version)
-  .strict()
-  .showHelpOnFail(false)
-  .alias('h', 'help')
-  .alias('v', 'version')
+const COMMON_OPTIONS: OptionsSpec = {
+  theme: { type: 'string', alias: 't', describe: 'override theme' },
+}
 
-cli.command(
-  '* [entry]',
-  'Start a local server for Slidev',
-  args => commonOptions(args)
-    .option('port', {
-      alias: 'p',
-      type: 'number',
-      describe: 'port',
-    })
-    .option('open', {
-      alias: 'o',
-      default: false,
-      type: 'boolean',
-      describe: 'open in browser',
-    })
-    .option('remote', {
-      type: 'string',
-      describe: 'listen public host and enable remote control',
-    })
-    .option('log', {
-      default: 'warn',
-      type: 'string',
-      choices: ['error', 'warn', 'info', 'silent'],
-      describe: 'log level',
-    })
-    .option('force', {
-      alias: 'f',
-      default: false,
-      type: 'boolean',
-      describe: 'force the optimizer to ignore the cache and re-bundle',
-    })
-    .option('bind', {
-      type: 'string',
-      default: '0.0.0.0',
-      describe: 'specify which IP addresses the server should listen on in remote mode',
-    })
-    .option('base', {
-      type: 'string',
-      describe: 'base URL. Example: /demo/',
-      default: '/',
-    })
-    .strict()
-    .help(),
-  async ({ entry, theme, port: userPort, open, log, remote, force, bind, base }) => {
+const EXPORT_OPTIONS: OptionsSpec = {
+  'output': { type: 'string', describe: 'path to the output' },
+  'handout': { type: 'boolean', describe: 'export handout PDF (one page per slide with notes and header/footer)' },
+  'format': { type: 'string', choices: ['pdf', 'png', 'md'], describe: 'output format' },
+  'timeout': { type: 'number', describe: 'timeout for rendering the print page' },
+  'wait': { type: 'number', describe: 'wait for the specified ms before exporting' },
+  'wait-until': { type: 'string', choices: ['networkidle', 'load', 'domcontentloaded', 'none'], describe: 'wait until the specified event before exporting each slide' },
+  'range': { type: 'string', describe: 'page ranges to export, for example "1,4-5,6"' },
+  'dark': { type: 'boolean', describe: 'export as dark theme' },
+  'with-clicks': { type: 'boolean', alias: 'c', describe: 'export pages for every clicks' },
+  'executable-path': { type: 'string', describe: 'executable to override playwright bundled browser' },
+  'with-toc': { type: 'boolean', describe: 'export pages with outline' },
+  'per-slide': { type: 'boolean', describe: 'export slide by slide' },
+  'scale': { type: 'number', describe: 'scale factor for image export' },
+  'omit-background': { type: 'boolean', describe: 'export png pages without the default browser background' },
+}
+
+const commands: CommandSpec[] = []
+
+commands.push({
+  name: '',
+  describe: 'Start a local server for Slidev',
+  positional: 'entry',
+  options: {
+    ...COMMON_OPTIONS,
+    port: { type: 'number', alias: 'p', describe: 'port' },
+    open: { type: 'boolean', alias: 'o', default: false, describe: 'open in browser' },
+    remote: { type: 'string', optionalValue: true, describe: 'listen public host and enable remote control (optional password)' },
+    log: { type: 'string', default: 'warn', choices: ['error', 'warn', 'info', 'silent'], describe: 'log level' },
+    force: { type: 'boolean', alias: 'f', default: false, describe: 'force the optimizer to ignore the cache and re-bundle' },
+    bind: { type: 'string', default: '0.0.0.0', describe: 'IP addresses the server listens on in remote mode' },
+    base: { type: 'string', default: '/', describe: 'base URL. Example: /demo/' },
+  },
+  handler: async ({ entry, theme, port: userPort, open, log, remote, force, bind, base }) => {
     let server: ViteDevServer | undefined
     let port = 3030
 
@@ -296,34 +280,21 @@ cli.command(
       restartServer()
     })
   },
-)
+})
 
-cli.command(
-  'build [entry..]',
-  'Build hostable SPA',
-  args => exportOptions(commonOptions(args))
-    .option('out', {
-      alias: 'o',
-      type: 'string',
-      default: 'dist',
-      describe: 'output dir',
-    })
-    .option('base', {
-      type: 'string',
-      describe: 'output base. Example: /demo/',
-    })
-    .option('download', {
-      alias: 'd',
-      type: 'boolean',
-      describe: 'allow download as PDF',
-    })
-    .option('without-notes', {
-      type: 'boolean',
-      describe: 'exclude speaker notes from the built output',
-    })
-    .strict()
-    .help(),
-  async (args) => {
+commands.push({
+  name: 'build',
+  describe: 'Build hostable SPA',
+  positional: 'entries',
+  options: {
+    ...COMMON_OPTIONS,
+    ...EXPORT_OPTIONS,
+    'out': { type: 'string', alias: 'o', default: 'dist', describe: 'output dir' },
+    'base': { type: 'string', describe: 'output base. Example: /demo/' },
+    'download': { type: 'boolean', alias: 'd', describe: 'allow download as PDF' },
+    'without-notes': { type: 'boolean', describe: 'exclude speaker notes from the built output' },
+  },
+  handler: async (args) => {
     const { entry, theme, base, download, out, 'without-notes': withoutNotes } = args
     const { build } = await import('../commands/build')
 
@@ -339,81 +310,74 @@ cli.command(
             outDir: entry.length === 1 ? out : path.join(out, path.basename(entryFile, '.md')),
           },
         },
-        { ...args, entry: entryFile },
+        { ...args, entry: entryFile } as BuildArgs,
       )
     }
   },
-)
+})
 
-cli.command(
-  'format [entry..]',
-  'Format the markdown file',
-  args => commonOptions(args)
-    .strict()
-    .help(),
-  async ({ entry }) => {
+commands.push({
+  name: 'format',
+  describe: 'Format the markdown file',
+  positional: 'entries',
+  options: { ...COMMON_OPTIONS },
+  handler: async ({ entry }) => {
     for (const entryFile of entry as unknown as string[]) {
       const md = await parser.parse(await fs.readFile(entryFile, 'utf-8'), entryFile)
       parser.prettify(md)
       await parser.save(md)
     }
   },
-)
+})
 
-cli.command(
-  'theme [subcommand]',
-  'Theme related operations',
-  (command) => {
-    return command
-      .command(
-        'eject',
-        'Eject current theme into local file system',
-        args => commonOptions(args)
-          .option('dir', {
-            type: 'string',
-            default: 'theme',
-          }),
-        async ({ entry: entryRaw, dir, theme: themeInput }) => {
-          const entry = await resolveEntry(entryRaw)
-          const roots = await getRoots(entry)
-          const data = await parser.load(roots.userRoot, entry)
-          let themeRaw = themeInput || data.headmatter.theme as string | null | undefined
-          themeRaw = themeRaw === null ? 'none' : (themeRaw || 'default')
-          if (themeRaw === 'none') {
-            console.error('Cannot eject theme "none"')
-            process.exit(1)
-          }
-          if ('/.'.includes(themeRaw[0]) || (themeRaw[0] !== '@' && themeRaw.includes('/'))) {
-            console.error('Theme is already ejected')
-            process.exit(1)
-          }
-          const [name, root] = (await resolveTheme(themeRaw, entry)) as [string, string]
-
-          await fs.mkdir(path.resolve(dir), { recursive: true })
-          await fs.cp(
-            root,
-            path.resolve(dir),
-            {
-              recursive: true,
-              filter: i => !RE_NODE_MODULES_OR_GIT.test(path.relative(root, i)),
-            },
-          )
-
-          const dirPath = `./${dir}`
-          const firstSlide = data.entry.slides[0]
-          updateFrontmatterPatch(firstSlide, { theme: dirPath })
-          parser.prettifySlide(firstSlide)
-          await parser.save(data.entry)
-
-          console.log(`Theme "${name}" ejected successfully to "${dirPath}"`)
-        },
-      )
+commands.push({
+  name: 'theme',
+  describe: 'Theme related operations (theme eject [entry] --dir <dir>)',
+  positional: 'entries',
+  options: {
+    ...COMMON_OPTIONS,
+    dir: { type: 'string', default: 'theme', describe: 'directory for the ejected theme' },
   },
-  () => {
-    cli.showHelp()
-    process.exit(1)
+  handler: async ({ entry: positionals, dir, theme: themeInput }) => {
+    const [subcommand, entryRaw = 'slides.md'] = positionals as string[]
+    if (subcommand !== 'eject') {
+      console.error('Usage: slidev theme eject [entry] [--dir theme]')
+      process.exit(1)
+    }
+    const entry = await resolveEntry(entryRaw)
+    const roots = await getRoots(entry)
+    const data = await parser.load(roots.userRoot, entry)
+    let themeRaw = themeInput || data.headmatter.theme as string | null | undefined
+    themeRaw = themeRaw === null ? 'none' : (themeRaw || 'default')
+    if (themeRaw === 'none') {
+      console.error('Cannot eject theme "none"')
+      process.exit(1)
+    }
+    if ('/.'.includes(themeRaw[0]) || (themeRaw[0] !== '@' && themeRaw.includes('/'))) {
+      console.error('Theme is already ejected')
+      process.exit(1)
+    }
+    const [name, root] = (await resolveTheme(themeRaw, entry)) as [string, string]
+
+    await fs.mkdir(path.resolve(dir), { recursive: true })
+    await fs.cp(
+      root,
+      path.resolve(dir),
+      {
+        recursive: true,
+        filter: i => !RE_NODE_MODULES_OR_GIT.test(path.relative(root, i)),
+      },
+    )
+
+    const dirPath = `./${dir}`
+    const firstSlide = data.entry.slides[0]
+    updateFrontmatterPatch(firstSlide, { theme: dirPath })
+    parser.prettifySlide(firstSlide)
+    await parser.save(data.entry)
+
+    console.log(`Theme "${name}" ejected successfully to "${dirPath}"`)
   },
-)
+})
 
 // Before an export opens its pages, compile every slide and what it imports (layouts,
 // components). UnoCSS then knows every class up front, so each page loads one complete
@@ -445,13 +409,12 @@ async function warmSlideModules(server: ViteDevServer, count: number, entry: str
     console.warn(`[export-timing] warmed ${seen.size} modules in ${((Date.now() - start) / 1000).toFixed(1)}s`)
 }
 
-cli.command(
-  'export [entry..]',
-  'Export slides to PDF',
-  args => exportOptions(commonOptions(args))
-    .strict()
-    .help(),
-  async (args) => {
+commands.push({
+  name: 'export',
+  describe: 'Export slides to PDF',
+  positional: 'entries',
+  options: { ...COMMON_OPTIONS, ...EXPORT_OPTIONS },
+  handler: async (args) => {
     const { entry, theme } = args
     const { exportSlides, getExportOptions } = await import('../commands/export')
     const candidatePort = await getPort(12445)
@@ -496,34 +459,18 @@ cli.command(
 
     process.exit(0)
   },
-)
+})
 
-cli.command(
-  'export-notes [entry..]',
-  'Export slide notes to PDF',
-  args => args
-    .positional('entry', {
-      default: 'slides.md',
-      type: 'string',
-      describe: 'path to the slides markdown entry',
-    })
-    .option('output', {
-      type: 'string',
-      describe: 'path to the output',
-    })
-    .option('timeout', {
-      default: 30000,
-      type: 'number',
-      describe: 'timeout for rendering the print page',
-    })
-    .option('wait', {
-      default: 0,
-      type: 'number',
-      describe: 'wait for the specified ms before exporting',
-    })
-    .strict()
-    .help(),
-  async ({
+commands.push({
+  name: 'export-notes',
+  describe: 'Export slide notes to PDF',
+  positional: 'entries',
+  options: {
+    output: { type: 'string', describe: 'path to the output' },
+    timeout: { type: 'number', default: 30000, describe: 'timeout for rendering the print page' },
+    wait: { type: 'number', default: 0, describe: 'wait for the specified ms before exporting' },
+  },
+  handler: async ({
     entry,
     output,
     timeout,
@@ -563,94 +510,18 @@ cli.command(
 
     process.exit(0)
   },
-)
+})
 
-cli
-  .help()
-  .parse()
+runCli('slidev', version, commands).catch((e) => {
+  console.error(e)
+  process.exit(1)
+})
 
 function getViteServerPort(server: ViteDevServer): number {
   const address = server.httpServer?.address()
   if (address && typeof address === 'object')
     return address.port
   throw new Error('Failed to get Vite server port')
-}
-
-function commonOptions(args: Argv<object>) {
-  return args
-    .positional('entry', {
-      default: 'slides.md',
-      type: 'string',
-      describe: 'path to the slides markdown entry',
-    })
-    .option('theme', {
-      alias: 't',
-      type: 'string',
-      describe: 'override theme',
-    })
-}
-
-function exportOptions<T>(args: Argv<T>) {
-  return args
-    .option('output', {
-      type: 'string',
-      describe: 'path to the output',
-    })
-    .option('handout', {
-      type: 'boolean',
-      describe: 'export handout PDF (configurable page size, one page per slide with notes and header/footer) to a separate file',
-    })
-    .option('format', {
-      type: 'string',
-      choices: ['pdf', 'png', 'md'],
-      describe: 'output format',
-    })
-    .option('timeout', {
-      type: 'number',
-      describe: 'timeout for rendering the print page',
-    })
-    .option('wait', {
-      type: 'number',
-      describe: 'wait for the specified ms before exporting',
-    })
-    .option('wait-until', {
-      type: 'string',
-      choices: ['networkidle', 'load', 'domcontentloaded', 'none'],
-      describe: 'wait until the specified event before exporting each slide',
-    })
-    .option('range', {
-      type: 'string',
-      describe: 'page ranges to export, for example "1,4-5,6"',
-    })
-    .option('dark', {
-      type: 'boolean',
-      describe: 'export as dark theme',
-    })
-    .option('with-clicks', {
-      alias: 'c',
-      type: 'boolean',
-      describe: 'export pages for every clicks',
-    })
-    .option('executable-path', {
-      type: 'string',
-      describe: 'executable to override playwright bundled browser',
-    })
-    .option('with-toc', {
-      type: 'boolean',
-      describe: 'export pages with outline',
-    })
-    .option('per-slide', {
-      type: 'boolean',
-      describe: 'slide slides slide by slide. Works better with global components, but will break cross slide links and TOC in PDF',
-    })
-    .option('scale', {
-      type: 'number',
-      describe: 'scale factor for image export',
-    })
-    .option('omit-background', {
-      type: 'boolean',
-      describe: 'export png pages without the default browser background',
-    })
 }
 
 function printInfo(
@@ -714,4 +585,13 @@ function printInfo(
 
     return lastRemoteUrl
   }
+}
+
+function openBrowser(url: string) {
+  const [cmd, args] = process.platform === 'darwin'
+    ? ['open', [url]]
+    : process.platform === 'win32'
+      ? ['cmd', ['/c', 'start', '""', url]]
+      : ['xdg-open', [url]]
+  spawn(cmd, args, { stdio: 'ignore', detached: true }).on('error', () => {}).unref()
 }

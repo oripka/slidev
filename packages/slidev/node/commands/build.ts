@@ -4,7 +4,6 @@ import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import http from 'node:http'
 import { join, resolve } from 'node:path'
-import connect from 'connect'
 import sirv from 'sirv'
 import { build as viteBuild } from 'vite'
 import { resolveViteConfigs } from './shared'
@@ -74,17 +73,7 @@ export async function build(
     }
     else if (options.data.config.seoMeta?.ogImage === 'auto') {
       const port = 12445
-      const app = connect()
-      const server = http.createServer(app)
-      app.use(
-        config.base,
-        sirv(outDir, {
-          etag: true,
-          single: true,
-          dev: true,
-        }),
-      )
-      server.listen(port)
+      const server = serveStatic(outDir, config.base, port)
 
       const { exportSlides } = await import('./export')
       const tempDir = resolve(outDir, 'temp')
@@ -135,17 +124,7 @@ export async function build(
     const { exportSlides, getExportOptions } = await import('./export')
 
     const port = 12445
-    const app = connect()
-    const server = http.createServer(app)
-    app.use(
-      config.base,
-      sirv(outDir, {
-        etag: true,
-        single: true,
-        dev: true,
-      }),
-    )
-    server.listen(port)
+    const server = serveStatic(outDir, config.base, port)
     const filename = options.data.config.exportFilename || 'slidev-exported'
     await exportSlides({
       port,
@@ -154,4 +133,29 @@ export async function build(
     })
     server.close()
   }
+}
+
+/**
+ * Serve the built deck under `base` for the export (what connect + sirv did before).
+ */
+function serveStatic(dir: string, base: string, port: number) {
+  const serve = sirv(dir, { etag: true, single: true, dev: true })
+  const prefix = base.endsWith('/') ? base : `${base}/`
+  const server = http.createServer((req, res) => {
+    const url = req.url || '/'
+    if (prefix !== '/') {
+      if (!url.startsWith(prefix) && url !== prefix.slice(0, -1)) {
+        res.statusCode = 404
+        res.end()
+        return
+      }
+      req.url = url.slice(prefix.length - 1) || '/'
+    }
+    serve(req, res, () => {
+      res.statusCode = 404
+      res.end()
+    })
+  })
+  server.listen(port)
+  return server
 }

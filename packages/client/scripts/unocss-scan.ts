@@ -1,12 +1,12 @@
 import fs from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { createGenerator } from '@unocss/core'
-import fg from 'fast-glob'
+import { glob } from 'tinyglobby'
 import config from '../uno.config'
 
 const uno = await createGenerator(config)
 
-const files = await fg(
+const files = await glob(
   '**/*.vue',
   {
     cwd: fileURLToPath(new URL('..', import.meta.url)),

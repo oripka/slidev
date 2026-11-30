@@ -4,7 +4,7 @@ import type { Plugin, PluginOption, ViteDevServer } from 'vite'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import fg from 'fast-glob'
+import { glob } from 'tinyglobby'
 import { expandVariantGroup } from '@unocss/core'
 import UnoCSS from '@unocss/vite'
 import setupUnocss from '../setups/unocss'
@@ -380,7 +380,7 @@ async function prewarmTokens(server: ViteDevServer, ctx: UnocssPluginContext, op
       // The client ships its tokens as a safelist when it is an installed package
       if (root.includes('/node_modules/'))
         continue
-      const found = await fg(
+      const found = await glob(
         ['*.vue', '{components,layouts,pages,internals,builtin}/**/*.vue'],
         { cwd: root, absolute: true, onlyFiles: true, ignore: ['**/node_modules/**'] },
       )

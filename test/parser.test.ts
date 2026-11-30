@@ -1,7 +1,7 @@
 import type { SlidevConfig, SlidevPreparserExtension } from '../packages/types/src'
 import { basename, relative, resolve } from 'node:path'
 import { objectMap, slash } from '@antfu/utils'
-import fg from 'fast-glob'
+import { globSync } from 'tinyglobby'
 import { describe, expect, it } from 'vitest'
 import { extractImagesUsage } from '../packages/parser/src/core'
 import { getDefaultConfig, load, parse, prettify, resolveConfig, stringify } from '../packages/parser/src/fs'
@@ -22,7 +22,7 @@ function replaceCRLF(s: string) {
 
 describe('md parser', () => {
   const userRoot = resolve(__dirname, 'fixtures/markdown')
-  const files = fg.sync('*.md', {
+  const files = globSync('*.md', {
     cwd: userRoot,
     absolute: true,
   })

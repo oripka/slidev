@@ -1,7 +1,7 @@
 import type { ResolvedSlidevOptions, ResolvedSlidevUtils, SlidevData, SlidevEntryOptions } from '@slidev/types'
 import path from 'node:path'
 import { objectMap, uniq } from '@antfu/utils'
-import fg from 'fast-glob'
+import { glob } from 'tinyglobby'
 import { createDebug } from 'obug'
 import { resolveAddons } from './integrations/addons'
 import { getThemeMeta, resolveTheme } from './integrations/themes'
@@ -96,11 +96,10 @@ export async function createDataUtils(resolved: Omit<ResolvedSlidevOptions, 'uti
         const layouts: Record<string, string> = {}
         const layoutPaths = await Promise.all(
           [resolved.clientRoot, ...resolved.roots]
-            .map(root => fg('layouts/**/*.{vue,js,mjs,ts,mts}', {
+            .map(root => glob('layouts/**/*.{vue,js,mjs,ts,mts}', {
               cwd: root,
               absolute: true,
-              suppressErrors: true,
-            })),
+                      })),
         )
         for (const layoutPath of layoutPaths.flat(1)) {
           const layoutName = path.basename(layoutPath).replace(RE_FILE_EXTENSION, '')
