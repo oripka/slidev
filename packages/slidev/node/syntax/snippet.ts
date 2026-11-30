@@ -4,9 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { slash } from '@antfu/utils'
 import { yellow } from 'ansis'
-import lz from 'lz-string'
 import { regexSlideSourceId } from '../vite/common'
-import { monacoWriterWhitelist } from '../vite/monacoWrite'
 
 const RE_NEWLINE = /\r?\n/
 
@@ -160,26 +158,13 @@ export default function MarkdownItSnippet(md: MarkdownExit, { userRoot, data: { 
       }
     }
 
-    if (meta.includes('{monaco-write}')) {
-      monacoWriterWhitelist.add(filepath)
-      lang = lang.trim()
-      meta = meta.replace('{monaco-write}', '').trim() || '{}'
-      const safeFilepath = JSON.stringify(filepath).slice(1, -1)
-      const encoded = lz.compressToBase64(content)
+    watchFiles[src] ??= new Set()
+    watchFiles[src].add(slide.index)
 
-      const token = state.push('html_block', '', 0)
-      token.content = `<Monaco writable="${safeFilepath}" code-lz="${encoded}" lang="${lang}" v-bind="${meta}" />\n`
-      token.map = [startLine, startLine + 1]
-    }
-    else {
-      watchFiles[src] ??= new Set()
-      watchFiles[src].add(slide.index)
-
-      const token = state.push('fence', 'code', 0)
-      token.info = `${lang} ${meta}`.trim()
-      token.content = content.endsWith('\n') ? content : `${content}\n`
-      token.map = [startLine, startLine + 1]
-    }
+    const token = state.push('fence', 'code', 0)
+    token.info = `${lang} ${meta}`.trim()
+    token.content = content.endsWith('\n') ? content : `${content}\n`
+    token.map = [startLine, startLine + 1]
 
     state.line = startLine + 1
     return true

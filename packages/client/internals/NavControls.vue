@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import CustomNavControls from '#slidev/custom-nav-controls'
-import { computed, ref, shallowRef } from 'vue'
+import { computed, ref } from 'vue'
 import { useDrawings } from '../composables/useDrawings'
 import { useNav } from '../composables/useNav'
 import { configs } from '../env'
 import { isColorSchemaConfigured, isDark, toggleDark } from '../logic/dark'
 import { prepDeliveryLevel } from '../logic/prep-session'
-import { activeElement, breakpoints, fullscreen, hasViewerCssFilter, presenterLayout, showEditor, showInfoDialog, showPresenterCursor, toggleModuleOverview, toggleOverview, togglePresenterLayout } from '../state'
+import { activeElement, fullscreen, hasViewerCssFilter, presenterLayout, showEditor, showInfoDialog, showPresenterCursor, toggleModuleOverview, toggleOverview, togglePresenterLayout } from '../state'
 import { downloadPDF } from '../utils'
 import HiddenSlidesChip from './HiddenSlidesChip.vue'
 import IconButton from './IconButton.vue'
@@ -41,7 +41,6 @@ const {
   drawingEnabled,
 } = useDrawings()
 
-const md = breakpoints.smaller('md')
 const { isFullscreen, toggle: toggleFullscreen } = fullscreen
 
 const root = ref<HTMLDivElement>()
@@ -53,10 +52,6 @@ function onMouseLeave() {
 const barStyle = computed(() => props.persist
   ? 'text-$slidev-controls-foreground bg-transparent'
   : 'rounded-md bg-main shadow-xl border border-main')
-
-const RecordingControls = shallowRef<any>()
-if (__SLIDEV_FEATURE_RECORD__)
-  import('./RecordingControls.vue').then(v => RecordingControls.value = v.default)
 </script>
 
 <template>
@@ -99,11 +94,6 @@ if (__SLIDEV_FEATURE_RECORD__)
       <VerticalDivider />
 
       <template v-if="!isEmbedded">
-        <template v-if="!isPresenter && !md && RecordingControls">
-          <RecordingControls />
-          <VerticalDivider />
-        </template>
-
         <IconButton
           v-if="isPresenter"
           :title="showPresenterCursor ? 'Hide presenter cursor' : 'Show presenter cursor'"

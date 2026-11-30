@@ -15,8 +15,6 @@ import markdownItLink from '../syntax/link'
 import { getBodyJson, updateFrontmatterPatch } from '../utils'
 import { templates } from '../virtual'
 import { templateConfigs } from '../virtual/configs'
-import { templateMonacoRunDeps } from '../virtual/monaco-deps'
-import { templateMonacoTypes } from '../virtual/monaco-types'
 import { templateSlides, VIRTUAL_SLIDE_METADATA, VIRTUAL_SLIDE_NOTES, VIRTUAL_SLIDE_PREFIX } from '../virtual/slides'
 import { templateTitleRendererMd, templateTitles } from '../virtual/titles'
 import { regexSlideFacadeId, regexSlideReqPath, regexSlideSourceId } from './common'
@@ -497,7 +495,6 @@ export function createSlidesLoader(
       await Promise.all(reloadBeforeOthers.map(m => ctx.server.reloadModule(m)))
 
       const moduleEntries = [
-        ...ctx.modules.filter(i => i.id === templateMonacoRunDeps.id || i.id === templateMonacoTypes.id),
         ...vueModules,
         ...Array.from(moduleIds).map(id => ctx.server.moduleGraph.getModuleById(id)),
       ]

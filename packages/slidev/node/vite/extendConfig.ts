@@ -12,12 +12,10 @@ const RE_SLIDEV_CLIENT = /^@slidev\/client$/
 const RE_SLIDEV_CLIENT_SUBPATH = /^@slidev\/client\/(.*)/
 const RE_SLIDEV_VIRTUAL = /^#slidev\/(.*)/
 const RE_VUE_DEVTOOLS_API = /^@vue\/devtools-api$/
-const RE_MONACO_EDITOR = /\/monaco-editor(?:-core)?\//
 const RE_VUEUSE_CORE = /^@vueuse\/core$/
 const RE_VUEUSE_SHARED = /^@vueuse\/shared$/
 
 const INCLUDE_GLOBAL = [
-  '@typescript/ata',
   'file-saver',
   'lz-string',
   'recordrtc',
@@ -52,8 +50,6 @@ const INCLUDE_LOCAL = [...INCLUDE_GLOBAL, ...INCLUDE_NESTED].map(i => `@slidev/c
 // @keep-sorted
 const EXCLUDE_GLOBAL = [
   '@antfu/utils',
-  '@shikijs/monaco',
-  '@shikijs/vitepress-twoslash/client',
   '@slidev/client',
   '@slidev/client/constants',
   '@slidev/client/context',
@@ -71,9 +67,6 @@ const EXCLUDE_GLOBAL = [
   'drauu',
   'floating-vue',
   'fuse.js',
-  'mermaid',
-  'monaco-editor',
-  'shiki-magic-move/vue',
   'shiki',
   'shiki/core',
   'vue-demi',
@@ -200,15 +193,9 @@ export function createConfigPlugin(options: ResolvedSlidevOptions): Plugin {
                 if (chunkInfo.moduleIds.filter(i => isSlidevClient(i)).length > chunkInfo.moduleIds.length * 0.6)
                   return 'assets/slidev/[name]-[hash].js'
 
-                // Monaco Editor
-                if (chunkInfo.moduleIds.filter(i => i.match(RE_MONACO_EDITOR)).length > chunkInfo.moduleIds.length * 0.6)
-                  return 'assets/monaco/[name]-[hash].js'
-
                 return DEFAULT
               },
               manualChunks(id) {
-                if (id.startsWith('/@slidev-monaco-types/') || id.includes('/@slidev/monaco-types') || id.endsWith('?monaco-types&raw'))
-                  return 'monaco/bundled-types'
                 if (id.includes('/shiki/') || id.includes('/@shikijs/'))
                   return `modules/shiki`
                 if (id.startsWith('~icons/'))

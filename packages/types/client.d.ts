@@ -73,31 +73,10 @@ declare module '#slidev/setups/shiki' {
   export default setups
 }
 
-declare module '#slidev/setups/monaco' {
-  import type { MonacoSetup } from '@slidev/types'
-
-  const setups: MonacoSetup[]
-  export default setups
-}
-
 declare module '#slidev/setups/code-runners' {
   import type { CodeRunnersSetup } from '@slidev/types'
 
   const setups: CodeRunnersSetup[]
-  export default setups
-}
-
-declare module '#slidev/setups/mermaid' {
-  import type { MermaidSetup } from '@slidev/types'
-
-  const setups: MermaidSetup[]
-  export default setups
-}
-
-declare module '#slidev/setups/mermaid-renderer' {
-  import type { MermaidRendererSetup } from '@slidev/types'
-
-  const setups: MermaidRendererSetup[]
   export default setups
 }
 
@@ -138,13 +117,4 @@ declare module '#slidev/setups/context-menu' {
 
 declare module '#slidev/conditional-styles' {
   // side-effects only
-}
-
-declare module '#slidev/monaco-types' {
-  // side-effects only
-}
-
-declare module '#slidev/monaco-run-deps' {
-  const modules: Recored<string, unknown>
-  export default modules
 }

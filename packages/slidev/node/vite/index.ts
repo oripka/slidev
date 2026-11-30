@@ -11,9 +11,6 @@ import { createInspectPlugin } from './inspect'
 import { createLayoutWrapperPlugin } from './layoutWrapper'
 import { createSlidesLoader } from './loaders'
 import { createMarkdownPlugin } from './markdown'
-import { createMonacoTypesLoader } from './monacoTypes'
-import { createMonacoWriterPlugin } from './monacoWrite'
-import { createPatchMonacoSourceMapPlugin } from './patchMonacoSourceMap'
 import { createRemoteAssetsPlugin } from './remoteAssets'
 import { createServerRefPlugin } from './serverRef'
 import { createStaticCopyPlugin } from './staticCopy'
@@ -37,13 +34,10 @@ export function ViteSlidevPlugin(
     createRemoteAssetsPlugin(options, pluginOptions),
     createServerRefPlugin(options, pluginOptions),
     createConfigPlugin(options),
-    createMonacoTypesLoader(options),
-    createMonacoWriterPlugin(options),
     createVueCompilerFlagsPlugin(options),
     createUnocssPlugin(options, pluginOptions),
     createStaticCopyPlugin(options, pluginOptions),
     createInspectPlugin(options, pluginOptions),
-    createPatchMonacoSourceMapPlugin(),
 
     setupVitePlugins(options),
   ])

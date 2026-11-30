@@ -68,7 +68,6 @@ export interface ResolvedSlidevUtils {
   indexHtml: string
   define: Record<string, string>
   iconsResolvePath: string[]
-  isMonacoTypesIgnored: (pkg: string) => boolean
   getLayouts: () => Promise<Record<string, string>>
 }
 

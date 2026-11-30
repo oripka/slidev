@@ -3,7 +3,6 @@ import path from 'node:path'
 import { objectMap, uniq } from '@antfu/utils'
 import fg from 'fast-glob'
 import { createDebug } from 'obug'
-import pm from 'picomatch'
 import { resolveAddons } from './integrations/addons'
 import { getThemeMeta, resolveTheme } from './integrations/themes'
 import { parser } from './parser'
@@ -13,7 +12,6 @@ import setupKatex from './setups/katex'
 import setupShiki from './setups/shiki'
 
 const RE_FILE_EXTENSION = /\.\w+$/
-const RE_TWOSLASH_FENCE = /^\s*(?:```|~~~)[^\n]*\btwoslash\b/m
 
 const debug = createDebug('slidev:options')
 
@@ -78,9 +76,6 @@ export async function resolveOptions(
 }
 
 export async function createDataUtils(resolved: Omit<ResolvedSlidevOptions, 'utils'>): Promise<ResolvedSlidevUtils> {
-  const monacoTypesIgnorePackagesMatches = (resolved.data.config.monacoTypesIgnorePackages || [])
-    .map(i => pm.makeRe(i))
-
   let _layouts_cache_time = 0
   let _layouts_cache: Promise<Record<string, string>> | null = null
 
@@ -90,7 +85,6 @@ export async function createDataUtils(resolved: Omit<ResolvedSlidevOptions, 'uti
     indexHtml: await setupIndexHtml(resolved),
     define: getDefine(resolved),
     iconsResolvePath: [resolved.clientRoot, ...resolved.roots].reverse(),
-    isMonacoTypesIgnored: pkg => monacoTypesIgnorePackagesMatches.some(i => i.test(pkg)),
     getLayouts: () => {
       const now = Date.now()
       if (_layouts_cache && now - _layouts_cache_time < 2000)
@@ -128,13 +122,10 @@ function getDefine(options: Omit<ResolvedSlidevOptions, 'utils'>): Record<string
       __SLIDEV_FEATURE_DRAWINGS__: matchMode(options.data.config.drawings.enabled),
       __SLIDEV_FEATURE_EDITOR__: options.mode === 'dev' && options.data.config.editor !== false,
       __SLIDEV_FEATURE_DRAWINGS_PERSIST__: !!options.data.config.drawings.persist,
-      __SLIDEV_FEATURE_RECORD__: matchMode(options.data.config.record),
       __SLIDEV_FEATURE_PRESENTER__: matchMode(options.data.config.presenter),
       __SLIDEV_FEATURE_PRINT__: options.mode === 'export' || (options.mode === 'build' && [true, 'true', 'auto'].includes(options.data.config.download)),
       __SLIDEV_FEATURE_BROWSER_EXPORTER__: matchMode(options.data.config.browserExporter),
       __SLIDEV_FEATURE_WAKE_LOCK__: matchMode(options.data.config.wakeLock),
-      // The twoslash client only matters when a code block opts in
-      __SLIDEV_FEATURE_TWOSLASH__: matchMode(options.data.config.twoslash) && options.data.slides.some(s => RE_TWOSLASH_FENCE.test(s.content)),
       __SLIDEV_HAS_SERVER__: options.mode !== 'build',
     },
     (v, k) => [v, JSON.stringify(k)],

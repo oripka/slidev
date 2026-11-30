@@ -8,7 +8,6 @@ import { computed, ref, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDarkMode } from '../composables/useDarkMode'
 import { useNav } from '../composables/useNav'
-import { patchMonacoColors } from '../composables/usePrintStyles'
 import { injectionSlideScale } from '../constants'
 import { configs, slideHeight, slidesTitle, slideWidth } from '../env'
 import ExportPdfTip from '../internals/ExportPdfTip.vue'
@@ -53,7 +52,6 @@ function pdf() {
 }
 
 function doPrint() {
-  patchMonacoColors()
   setTimeout(window.print, 100)
 }
 
@@ -105,50 +103,6 @@ async function capturePngs() {
     router.push('/export')
   }
   return capturedImages.value
-}
-
-async function pptx() {
-  const pngs = await capturePngs()
-  if (!pngs)
-    return
-  const pptx = await import('pptxgenjs')
-    .then(r => r.default)
-    .then(PptxGen => new PptxGen())
-
-  const layoutName = `${slideWidth.value}x${slideHeight.value}`
-  pptx.defineLayout({
-    name: layoutName,
-    width: slideWidth.value / 96,
-    height: slideHeight.value / 96,
-  })
-  pptx.layout = layoutName
-  if (configs.author)
-    pptx.author = configs.author
-  pptx.company = 'Created using Slidev'
-  pptx.title = title.value
-  if (typeof configs.info === 'string')
-    pptx.subject = configs.info
-
-  pngs.forEach(({ slideIndex, dataUrl }) => {
-    const slide = pptx.addSlide()
-    slide.background = {
-      data: dataUrl,
-    }
-
-    const note = slides.value[slideIndex].meta.slide.note
-    if (note)
-      slide.addNotes(note)
-  })
-
-  const blob = await pptx.write({
-    outputType: 'blob',
-    compression: true,
-  }) as Blob
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${title.value}.pptx`
-  a.click()
 }
 
 async function pngsGz() {
@@ -265,9 +219,6 @@ if (import.meta.hot) {
             or export via the CLI.
           </div>
           <div class="flex flex-col gap-2 min-w-max">
-            <button class="slidev-form-button" @click="pptx">
-              PPTX
-            </button>
             <button class="slidev-form-button" @click="pngsGz">
               PNGs.gz
             </button>
@@ -304,7 +255,6 @@ if (import.meta.hot) {
         </div>
       </div>
     </div>
-    <div id="twoslash-container" />
     <ExportPdfTip v-model="showExportPdfTip" @print="doPrint" />
   </div>
 </template>

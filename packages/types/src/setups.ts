@@ -1,7 +1,5 @@
 import type { Awaitable } from '@antfu/utils'
 import type { KatexOptions } from 'katex'
-import type { MermaidConfig } from 'mermaid'
-import type * as monaco from 'monaco-editor'
 import type { BuiltinLanguage, BuiltinTheme, CodeOptionsMeta, CodeOptionsThemes, CodeToHastOptionsCommon, LanguageInput, LanguageRegistration, MaybeArray } from 'shiki'
 import type { VitePluginConfig as UnoCssConfig } from 'unocss/vite'
 import type { PluginOption as VitePluginOption } from 'vite'
@@ -16,10 +14,6 @@ import type { SlidevPreparserExtension } from './types'
 export interface AppContext {
   app: App
   router: Router
-}
-
-export interface MonacoSetupReturn {
-  editorOptions?: monaco.editor.IEditorOptions
 }
 
 export interface NavOperations {
@@ -95,13 +89,9 @@ export type PreparserSetup = (context: {
 export type VitePluginsSetup = (options: ResolvedSlidevOptions) => VitePluginOption
 
 // client side
-export type MonacoSetup = (m: typeof monaco) => Awaitable<MonacoSetupReturn | void>
 export type AppSetup = (context: AppContext) => Awaitable<void>
 export type RootSetup = () => Awaitable<void>
 export type RoutesSetup = (routes: RouteRecordRaw[]) => RouteRecordRaw[]
-export type MermaidSetup = () => Awaitable<Partial<MermaidConfig> | void>
-export type MermaidRenderFn = (code: string, options: Record<string, any>) => Awaitable<string>
-export type MermaidRendererSetup = () => Awaitable<MermaidRenderFn | void>
 export type ShortcutsSetup = (nav: NavOperations, defaultShortcuts: ShortcutOptions[]) => Array<ShortcutOptions>
 export type CodeRunnersSetup = (runners: CodeRunnerProviders) => Awaitable<CodeRunnerProviders | void>
 export type ContextMenuSetup = (items: ComputedRef<ContextMenuItem[]>) => ComputedRef<ContextMenuItem[]>
@@ -112,12 +102,9 @@ function defineSetup<Fn>(fn: Fn) {
 
 export const defineShikiSetup = defineSetup<ShikiSetup>
 export const defineUnoSetup = defineSetup<UnoSetup>
-export const defineMonacoSetup = defineSetup<MonacoSetup>
 export const defineAppSetup = defineSetup<AppSetup>
 export const defineRootSetup = defineSetup<RootSetup>
 export const defineRoutesSetup = defineSetup<RoutesSetup>
-export const defineMermaidSetup = defineSetup<MermaidSetup>
-export const defineMermaidRendererSetup = defineSetup<MermaidRendererSetup>
 export const defineKatexSetup = defineSetup<KatexSetup>
 export const defineShortcutsSetup = defineSetup<ShortcutsSetup>
 export const defineTransformersSetup = defineSetup<TransformersSetup>

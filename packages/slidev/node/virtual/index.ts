@@ -4,16 +4,12 @@ import { templateLegacyRoutes, templateLegacyTitles } from './deprecated'
 import { templateGlobalLayers } from './global-layers'
 import { templateGlobalHandoutBottom, templateGlobalHandoutCover, templateGlobalHandoutEnding } from './handout-components'
 import { templateLayouts } from './layouts'
-import { templateMonacoRunDeps } from './monaco-deps'
-import { templateMonacoTypes } from './monaco-types'
 import { templateNavControls } from './nav-controls'
 import { templateSetups } from './setups'
 import { templateSlides } from './slides'
 import { templateTitleRenderer, templateTitleRendererMd, templateTitles } from './titles'
 
 export const templates = [
-  templateMonacoTypes,
-  templateMonacoRunDeps,
   templateConfigs,
   templateConditionalStyles,
   templateGlobalLayers,

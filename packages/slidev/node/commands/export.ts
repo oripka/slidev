@@ -22,7 +22,7 @@ export interface ExportOptions {
   slides: SlideInfo[]
   port?: number
   base?: string
-  format?: 'pdf' | 'png' | 'pptx' | 'md'
+  format?: 'pdf' | 'png' | 'md'
   output?: string
   handout?: boolean
   includeCover?: boolean
@@ -571,10 +571,6 @@ export async function exportSlides({
   else if (format === 'md') {
     await genPageMd()
   }
-  else if (format === 'pptx') {
-    const buffers = await genPagePng(false)
-    await genPagePptx(buffers)
-  }
   else {
     throw new Error(`[slidev] Unsupported exporting format "${format}"`)
   }
@@ -857,46 +853,6 @@ export async function exportSlides({
     await fs.writeFile(ensureSuffix('.md', output), content)
   }
 
-  // Ported from https://github.com/marp-team/marp-cli/blob/main/src/converter.ts
-  async function genPagePptx(pngs: ExportPngResult[]) {
-    const { default: PptxGenJS } = await import('pptxgenjs')
-    const pptx = new PptxGenJS()
-
-    const layoutName = `${width}x${height}`
-    pptx.defineLayout({
-      name: layoutName,
-      width: width / 96,
-      height: height / 96,
-    })
-    pptx.layout = layoutName
-
-    const titleSlide = slides[0]
-    pptx.author = titleSlide?.frontmatter?.author
-    pptx.company = 'Created using Slidev'
-    if (titleSlide?.title)
-      pptx.title = titleSlide?.title
-    if (titleSlide?.frontmatter?.info)
-      pptx.subject = titleSlide?.frontmatter?.info
-
-    pngs.forEach(({ slideIndex, buffer }) => {
-      const slide = pptx.addSlide()
-      slide.background = {
-        data: `data:image/png;base64,${buffer.toString('base64')}`,
-      }
-
-      const note = slides[slideIndex].note
-      if (note)
-        slide.addNotes(note)
-    })
-
-    const buffer = await pptx.write({
-      outputType: 'nodebuffer',
-    }) as Buffer
-    if (!output.endsWith('.pptx'))
-      output = `${output}.pptx`
-    await fs.writeFile(output, buffer)
-  }
-
   // Adds metadata (title, author, keywords) to PDF document, mutating it
   function addPdfMetadata(pdf: PDFDocument): void {
     const titleSlide = slides[0]
@@ -970,7 +926,7 @@ export function getExportOptions(args: ExportArgs, options: ResolvedSlidevOption
     slides: options.data.slides,
     total: options.data.slides.length,
     range,
-    format: (format || 'pdf') as 'pdf' | 'png' | 'pptx' | 'md',
+    format: (format || 'pdf') as 'pdf' | 'png' | 'md',
     timeout: timeout ?? 30000,
     wait: wait ?? 0,
     waitUntil: waitUntil === 'none' ? undefined : (waitUntil ?? 'networkidle') as 'networkidle' | 'load' | 'domcontentloaded',
@@ -978,7 +934,7 @@ export function getExportOptions(args: ExportArgs, options: ResolvedSlidevOption
     routerMode: options.data.config.routerMode,
     width: options.data.config.canvasWidth,
     height: Math.round(options.data.config.canvasWidth / options.data.config.aspectRatio),
-    withClicks: withClicks ?? format === 'pptx',
+    withClicks: withClicks ?? false,
     executablePath,
     withToc: withToc || false,
     perSlide: perSlide || false,

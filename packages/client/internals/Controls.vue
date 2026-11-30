@@ -4,20 +4,13 @@ import { defineAsyncComponent, ref, shallowRef, watch } from 'vue'
 import { useNav } from '../composables/useNav'
 import { configs } from '../env'
 import { currentContextMenu } from '../logic/contextMenu'
-import { showGotoDialog, showInfoDialog, showModuleOverview, showOverview, showRecordingDialog } from '../state'
+import { showGotoDialog, showInfoDialog, showModuleOverview, showOverview } from '../state'
 
 const { isEmbedded } = useNav()
 const drawingEnabled = __SLIDEV_FEATURE_DRAWINGS__ && !configs.drawings.presenterOnly && !isEmbedded.value
 const DrawingControls = shallowRef<any>()
 if (drawingEnabled)
   import('../internals/DrawingControls.vue').then(v => DrawingControls.value = v.default)
-
-const WebCamera = shallowRef<any>()
-const RecordingDialog = shallowRef<any>()
-if (__SLIDEV_FEATURE_RECORD__) {
-  import('./WebCamera.vue').then(v => WebCamera.value = v.default)
-  import('./RecordingDialog.vue').then(v => RecordingDialog.value = v.default)
-}
 
 // Overlays stay out of the initial load; each mounts on first open and then stays mounted.
 function openedOnce(source: Ref<unknown>) {
@@ -49,8 +42,6 @@ const contextMenuOpened = openedOnce(currentContextMenu)
   <QuickOverview v-if="overviewOpened" />
   <ModuleOverview v-if="moduleOverviewOpened" />
   <Goto v-if="gotoOpened" />
-  <WebCamera v-if="WebCamera" />
-  <RecordingDialog v-if="RecordingDialog" v-model="showRecordingDialog" />
   <InfoDialog v-if="configs.info && infoOpened" v-model="showInfoDialog" />
   <ContextMenu v-if="contextMenuOpened" />
 </template>

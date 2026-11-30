@@ -26,7 +26,6 @@ import { VIRTUAL_SLIDE_PREFIX } from '../virtual/slides'
 const RE_NODE_MODULES_OR_GIT = /node_modules|\.git/
 
 const CONFIG_RESTART_FIELDS: (keyof SlidevConfig)[] = [
-  'monaco',
   'routerMode',
   'fonts',
   'css',
@@ -81,11 +80,6 @@ cli.command(
       type: 'string',
       describe: 'listen public host and enable remote control',
     })
-    .option('tunnel', {
-      default: false,
-      type: 'boolean',
-      describe: 'open a Cloudflare Quick Tunnel to make Slidev available on the internet',
-    })
     .option('log', {
       default: 'warn',
       type: 'string',
@@ -115,7 +109,7 @@ cli.command(
     })
     .strict()
     .help(),
-  async ({ entry, theme, port: userPort, open, log, remote, tunnel, force, inspect, bind, base }) => {
+  async ({ entry, theme, port: userPort, open, log, remote, force, inspect, bind, base }) => {
     let server: ViteDevServer | undefined
     let port = 3030
 
@@ -184,7 +178,7 @@ cli.command(
               return false
             }
 
-            if ((newData.features.katex && !oldData.features.katex) || (newData.features.monaco && !oldData.features.monaco)) {
+            if ((newData.features.katex && !oldData.features.katex)) {
               console.log(yellow('\n  restarting on feature change\n'))
               restartServer()
               return false
@@ -197,30 +191,9 @@ cli.command(
 
       await server.listen()
 
-      let tunnelUrl = ''
-      if (tunnel) {
-        if (remote != null)
-          tunnelUrl = await openTunnel(port)
-        else
-          console.log(yellow('\n  --remote is required for tunneling, Cloudflare Quick Tunnel is not enabled.\n'))
-      }
-
-      let publicIp: string | undefined
-      if (remote)
-        publicIp = await import('public-ip').then(r => r.publicIpv4())
-
-      lastRemoteUrl = printInfo(options, port, base, remote, tunnelUrl, publicIp)
+      lastRemoteUrl = printInfo(options, port, base, remote)
 
       return options
-    }
-
-    async function openTunnel(port: number) {
-      const { startTunnel } = await import('untun')
-      const tunnel = await startTunnel({
-        port,
-        acceptCloudflareNotice: true,
-      })
-      return await tunnel?.getURL() ?? ''
     }
 
     const SHORTCUTS = [
@@ -268,9 +241,6 @@ cli.command(
               const code = r.renderUnicodeCompact(lastRemoteUrl!)
               console.log(`\n${dim('  QR Code for remote control: ')}\n  ${blue(lastRemoteUrl!)}\n`)
               console.log(code.split('\n').map(i => `  ${i}`).join('\n'))
-              const publicIp = await import('public-ip').then(r => r.publicIpv4())
-              if (publicIp)
-                console.log(`\n${dim(' Public IP: ')}  ${blue(publicIp)}\n`)
             })
         },
       },
@@ -642,7 +612,7 @@ function exportOptions<T>(args: Argv<T>) {
     })
     .option('format', {
       type: 'string',
-      choices: ['pdf', 'png', 'pptx', 'md'],
+      choices: ['pdf', 'png', 'md'],
       describe: 'output format',
     })
     .option('timeout', {
@@ -698,8 +668,6 @@ function printInfo(
   port?: number,
   base?: string,
   remote?: string,
-  tunnelUrl?: string,
-  publicIp?: string,
 ) {
   if (base && (!base.startsWith('/') || !base.endsWith('/'))) {
     console.error('Base URL must start and end with a slash "/"')
@@ -748,16 +716,6 @@ function printInfo(
             lastRemoteUrl = `http://${address}:${portAndBase}${entryPath}`
             console.log(`${dim('  remote control ')}     > ${blue(lastRemoteUrl)}`)
           }))
-
-      if (publicIp) {
-        lastRemoteUrl = `http://${publicIp}:${portAndBase}${entryPath}`
-        console.log(`${dim('  remote control ')}     > ${blue(lastRemoteUrl)}`)
-      }
-
-      if (tunnelUrl) {
-        lastRemoteUrl = `${tunnelUrl}${baseText}${entryPath}`
-        console.log(`${dim('  remote via tunnel')}   > ${yellow(lastRemoteUrl)}`)
-      }
     }
     else {
       console.log(`${dim('  remote control ')}     > ${dim('pass --remote to enable')}`)

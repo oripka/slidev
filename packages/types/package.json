@@ -33,8 +33,6 @@
     "@vitejs/plugin-vue": "catalog:prod",
     "@vitejs/plugin-vue-jsx": "catalog:prod",
     "katex": "catalog:frontend",
-    "mermaid": "catalog:frontend",
-    "monaco-editor": "catalog:monaco",
     "shiki": "catalog:frontend",
     "unocss": "catalog:prod",
     "unplugin-icons": "catalog:prod",

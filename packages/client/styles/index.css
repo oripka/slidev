@@ -122,15 +122,6 @@ html {
   transform: scale(calc(1 / var(--slidev-slide-scale)));
 }
 
-#twoslash-container {
-  position: fixed;
-}
-
-#twoslash-container .v-popper__wrapper:not(.no-slide-scale > *) {
-  transform: scale(calc(1 * var(--slidev-slide-scale)));
-  transform-origin: 30px top;
-}
-
 .slidev-note ul {
   margin: 0;
 }

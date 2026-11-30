@@ -32,14 +32,6 @@ export default async function setupMain(app: App) {
   app.use(createVMarkDirective())
   app.use(createVDragDirective())
   app.use(createVMotionDirectives())
-  if (__SLIDEV_FEATURE_TWOSLASH__) {
-    const [{ default: TwoSlashFloatingVue }] = await Promise.all([
-      import('@shikijs/vitepress-twoslash/client'),
-      import('@shikijs/vitepress-twoslash/style.css'),
-      import('../styles/shiki-twoslash.css'),
-    ])
-    app.use(TwoSlashFloatingVue as any, { container: '#twoslash-container' })
-  }
 
   const context: AppContext = {
     app,
