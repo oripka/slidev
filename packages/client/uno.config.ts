@@ -1,14 +1,12 @@
 import { variantMatcher } from '@unocss/preset-mini/utils'
-import {
-  defineConfig,
-  presetAttributify,
-  presetTypography,
-  presetWind3,
-  transformerDirectives,
-  transformerVariantGroup,
-} from 'unocss'
+import type { UserConfig } from '@unocss/core'
+import { presetAttributify } from '@unocss/preset-attributify'
+import { presetTypography } from '@unocss/preset-typography'
+import { presetWind3 } from '@unocss/preset-wind3'
+import transformerDirectives from '@unocss/transformer-directives'
+import transformerVariantGroup from '@unocss/transformer-variant-group'
 
-export default defineConfig({
+export default {
   safelist: [
     '!opacity-0',
     'prose',
@@ -59,4 +57,4 @@ export default defineConfig({
     transformerDirectives({ enforce: 'pre' }),
     transformerVariantGroup(),
   ],
-})
+} satisfies UserConfig

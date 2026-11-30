@@ -9,14 +9,10 @@
   "scripts": {
     "build": "pnpm -r --filter=\"./packages/**\" --parallel run build",
     "dev": "pnpm -r --filter=\"./packages/**\" --parallel run dev",
-    "lint": "eslint . --cache",
-    "lint:fix": "nr lint --fix",
     "typecheck": "vue-tsc --noEmit",
-    "test": "vitest test",
-    "prepare": "simple-git-hooks"
+    "test": "vitest test"
   },
   "devDependencies": {
-    "@antfu/eslint-config": "catalog:dev",
     "@antfu/ni": "catalog:prod",
     "@antfu/utils": "catalog:frontend",
     "@shikijs/markdown-it": "catalog:frontend",
@@ -35,12 +31,8 @@
     "@types/yargs": "catalog:types",
     "@vue/compiler-sfc": "catalog:demo",
     "@vueuse/core": "catalog:frontend",
-    "eslint": "catalog:dev",
-    "eslint-plugin-format": "catalog:dev",
     "katex": "catalog:frontend",
-    "lint-staged": "catalog:dev",
     "shiki": "catalog:frontend",
-    "simple-git-hooks": "catalog:dev",
     "tsdown": "catalog:dev",
     "typescript": "catalog:dev",
     "vite": "catalog:prod",
@@ -54,13 +46,5 @@
     "undici": "catalog:dev",
     "undici-types": "catalog:dev",
     "vite": "catalog:prod"
-  },
-  "simple-git-hooks": {
-    "pre-commit": "lint-staged"
-  },
-  "lint-staged": {
-    "**/*.{js,ts,vue,json}": [
-      "eslint --fix --cache"
-    ]
   }
 }

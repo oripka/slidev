@@ -1,12 +1,12 @@
 import type { ResolvedSlidevOptions, SlidevPluginOptions } from '@slidev/types'
-import type { UnocssPluginContext } from 'unocss'
+import type { UnocssPluginContext } from '@unocss/core'
 import type { Plugin, PluginOption, ViteDevServer } from 'vite'
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import fg from 'fast-glob'
-import { expandVariantGroup } from 'unocss'
-import UnoCSS from 'unocss/vite'
+import { expandVariantGroup } from '@unocss/core'
+import UnoCSS from '@unocss/vite'
 import setupUnocss from '../setups/unocss'
 
 const RE_UNO_ENTRY = /\/__uno(?:_[^/]*)?\.css/

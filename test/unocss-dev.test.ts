@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createGenerator } from 'unocss'
+import { createGenerator } from '@unocss/core'
 import { describe, expect, it, vi } from 'vitest'
 import { fingerprintConfig, readRejectedTokens, recordUse, reuseGeneratedCss, seedRejectedTokens, selectCachedUtilities, writeRejectedTokens } from '../packages/slidev/node/vite/unocss'
 

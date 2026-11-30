@@ -1,7 +1,6 @@
 import type { ArgumentsType } from '@antfu/utils'
 import type Vue from '@vitejs/plugin-vue'
-import type VueJsx from '@vitejs/plugin-vue-jsx'
-import type { VitePluginConfig as UnoCSSConfig } from 'unocss/vite'
+import type { VitePluginConfig as UnoCSSConfig } from '@unocss/vite'
 import type Icons from 'unplugin-icons/vite'
 import type Components from 'unplugin-vue-components/vite'
 import type Markdown from 'unplugin-vue-markdown/vite'
@@ -10,7 +9,6 @@ import type ServerRef from 'vite-plugin-vue-server-ref'
 
 export interface SlidevPluginOptions {
   vue?: ArgumentsType<typeof Vue>[0]
-  vuejsx?: ArgumentsType<typeof VueJsx>[0]
   markdown?: ArgumentsType<typeof Markdown>[0]
   components?: ArgumentsType<typeof Components>[0]
   icons?: ArgumentsType<typeof Icons>[0]
