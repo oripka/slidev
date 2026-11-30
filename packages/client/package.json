@@ -37,7 +37,6 @@
     "@slidev/rough-notation": "catalog:frontend",
     "@slidev/types": "workspace:*",
     "@unhead/vue": "catalog:frontend",
-    "@unocss/extractor-mdc": "catalog:prod",
     "@unocss/preset-mini": "catalog:prod",
     "@unocss/reset": "catalog:frontend",
     "@vueuse/core": "catalog:frontend",

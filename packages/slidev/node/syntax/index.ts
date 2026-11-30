@@ -1,10 +1,7 @@
 import type { CodeblockTransformer, ResolvedSlidevOptions } from '@slidev/types'
 import type MagicString from 'magic-string'
 import type MarkdownExit from 'markdown-exit'
-import MarkdownItComark from '@comark/markdown-it'
 import { taskLists as MarkdownItTaskList } from '@hedgedoc/markdown-it-plugins'
-// @ts-expect-error missing types
-import MarkdownItFootnote from 'markdown-it-footnote'
 import { MarkdownItCodeblocks } from './codeblock'
 import MarkdownItVDrag from './drag'
 import MarkdownItEscapeInlineCode from './escape-code'
@@ -21,7 +18,7 @@ export async function useMarkdownItPlugins(
   markdownTransformMap: Map<string, MagicString>,
   codeblockTransformers: (CodeblockTransformer | false)[],
 ) {
-  const { data: { features, config }, utils: { katexOptions } } = options
+  const { data: { features }, utils: { katexOptions } } = options
 
   md.use(MarkdownItSnippet, options)
   // @ts-expect-error @shikijs/markdown-it types expect MarkdownItAsync, but MarkdownExit is API-compatible
@@ -30,13 +27,10 @@ export async function useMarkdownItPlugins(
 
   md.use(MarkdownItLink)
   md.use(MarkdownItEscapeInlineCode)
-  md.use(MarkdownItFootnote)
   md.use(MarkdownItTaskList, { enabled: true, lineNumber: true, label: true })
   if (features.katex)
     md.use(MarkdownItKatex, katexOptions)
   md.use(MarkdownItVDrag, markdownTransformMap)
   md.use(MarkdownItSlotSugar)
-  if (config.comark || config.mdc)
-    md.use(MarkdownItComark)
   md.use(MarkdownItStyleScoped)
 }

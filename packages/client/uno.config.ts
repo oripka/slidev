@@ -1,4 +1,3 @@
-import extractorMdc from '@unocss/extractor-mdc'
 import { variantMatcher } from '@unocss/preset-mini/utils'
 import {
   defineConfig,
@@ -59,8 +58,5 @@ export default defineConfig({
   transformers: [
     transformerDirectives({ enforce: 'pre' }),
     transformerVariantGroup(),
-  ],
-  extractors: [
-    extractorMdc(),
   ],
 })

@@ -1,5 +1,5 @@
 import type { ResolvedSlidevOptions, SlideInfo, SlidePatch, SlidevData, SlidevServerOptions } from '@slidev/types'
-import type { LoadResult } from 'rollup'
+import type { Rollup } from 'vite'
 import type { ModuleNode, Plugin, ViteDevServer } from 'vite'
 import { Buffer } from 'node:buffer'
 import fs from 'node:fs/promises'
@@ -515,7 +515,7 @@ export function createSlidesLoader(
       },
     },
 
-    async load(id): Promise<LoadResult> {
+    async load(id): Promise<Rollup.LoadResult> {
       if (id === VIRTUAL_SLIDE_METADATA) {
         const code = [
           `import { createSlideMetadata, updateSlideMetadata } from '@slidev/client/logic/slide-metadata.ts'`,

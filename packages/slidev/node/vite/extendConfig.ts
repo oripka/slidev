@@ -17,11 +17,7 @@ const RE_VUEUSE_SHARED = /^@vueuse\/shared$/
 
 const INCLUDE_GLOBAL = [
   'file-saver',
-  'lz-string',
-  'recordrtc',
-  'typescript',
   'yaml',
-  'pptxgenjs',
   'ansis',
 ]
 

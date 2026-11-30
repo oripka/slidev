@@ -634,29 +634,6 @@ export async function exportSlides({
       const frames = page.frames()
       await Promise.all(frames.map(frame => frame.waitForLoadState()))
     }
-    // Wait for Mermaid graphs to be rendered
-    {
-      const container = slide.locator('#mermaid-rendering-container')
-      const count = await container.count()
-      if (count > 0) {
-        while (true) {
-          const element = container.locator('div').first()
-          if (await element.count() === 0)
-            break
-          await element.waitFor({ state: 'detached' })
-        }
-        await container.evaluate(node => node.style.display = 'none')
-      }
-    }
-    // Hide Monaco aria container
-    {
-      const elements = slide.locator('.monaco-aria-container')
-      const count = await elements.count()
-      for (let index = 0; index < count; index++) {
-        const element = elements.nth(index)
-        await element.evaluate(node => node.style.display = 'none')
-      }
-    }
     // Wait until requests, fonts and images have settled, then for the given time
     await waitForQuietPage(page, requests, Math.min(timeout, 60000))
     if (wait)

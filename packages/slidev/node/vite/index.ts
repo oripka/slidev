@@ -7,11 +7,9 @@ import { createContextInjectionPlugin } from './contextInjection'
 import { createConfigPlugin } from './extendConfig'
 import { createHmrPatchPlugin } from './hmrPatch'
 import { createIconsPlugin } from './icons'
-import { createInspectPlugin } from './inspect'
 import { createLayoutWrapperPlugin } from './layoutWrapper'
 import { createSlidesLoader } from './loaders'
 import { createMarkdownPlugin } from './markdown'
-import { createRemoteAssetsPlugin } from './remoteAssets'
 import { createServerRefPlugin } from './serverRef'
 import { createStaticCopyPlugin } from './staticCopy'
 import { createUnocssPlugin } from './unocss'
@@ -31,13 +29,11 @@ export function ViteSlidevPlugin(
     createHmrPatchPlugin(),
     createComponentsPlugin(options, pluginOptions),
     createIconsPlugin(options, pluginOptions),
-    createRemoteAssetsPlugin(options, pluginOptions),
     createServerRefPlugin(options, pluginOptions),
     createConfigPlugin(options),
     createVueCompilerFlagsPlugin(options),
     createUnocssPlugin(options, pluginOptions),
     createStaticCopyPlugin(options, pluginOptions),
-    createInspectPlugin(options, pluginOptions),
 
     setupVitePlugins(options),
   ])

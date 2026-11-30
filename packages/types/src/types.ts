@@ -89,15 +89,7 @@ export type SlidevThemeConfig = Record<string, string | number>
 
 export interface SlidevDetectedFeatures {
   katex: boolean
-  /**
-   * `false` or referenced module specifiers
-   */
-  monaco: false | {
-    types: string[]
-    deps: string[]
-  }
   tweet: boolean
-  mermaid: boolean
 }
 
 export interface SlidevMarkdown {

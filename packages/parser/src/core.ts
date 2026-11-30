@@ -6,9 +6,7 @@ const RE_FRONTMATTER = /^---.*\r?\n([\s\S]*?)---/
 const RE_YAML_CODEBLOCK = /^\s*```ya?ml([\s\S]*?)```/
 const RE_DOLLAR_INLINE = /\$.*?\$/
 const RE_DOLLAR_BLOCK = /\$\$/
-const RE_MONACO_BLOCK = /\{monaco.*\}/
 const RE_TWEET_TAG = /<Tweet\b/
-const RE_MERMAID_CODEBLOCK = /^```mermaid/m
 const RE_HEADING = /^(#+) (.*)$/m
 const RE_LEADING_BACKTICKS = /^\s*`+/
 const RE_CRLF = /\r?\n/g
@@ -169,9 +167,7 @@ export function extractImagesUsage(content: string, frontmatter: Record<string, 
 export function detectFeatures(code: string): SlidevDetectedFeatures {
   return {
     katex: !!code.match(RE_DOLLAR_INLINE) || !!code.match(RE_DOLLAR_BLOCK),
-    monaco: RE_MONACO_BLOCK.test(code) ? scanMonacoReferencedMods(code) : false,
     tweet: !!code.match(RE_TWEET_TAG),
-    mermaid: !!code.match(RE_MERMAID_CODEBLOCK),
   }
 }
 
@@ -431,33 +427,6 @@ export function parseSync(
     filepath,
     raw: markdown,
     slides,
-  }
-}
-
-function scanMonacoReferencedMods(md: string) {
-  const types = new Set<string>()
-  const deps = new Set<string>()
-  md.replace(
-    /^```(\w+)\s*\{monaco([^}]*)\}\s*(\S[\s\S]*?)^```/gm,
-    (full, lang = 'ts', kind: string, code: string) => {
-      lang = lang.trim()
-      const isDep = kind === '-run'
-      if (['js', 'javascript', 'ts', 'typescript'].includes(lang)) {
-        for (const [, , specifier] of code.matchAll(/\s+from\s+(["'])([/.\w@-]+)\1/g)) {
-          if (specifier) {
-            if (!'./'.includes(specifier))
-              types.add(specifier) // All local TS files are loaded by globbing
-            if (isDep)
-              deps.add(specifier)
-          }
-        }
-      }
-      return ''
-    },
-  )
-  return {
-    types: Array.from(types),
-    deps: Array.from(deps),
   }
 }
 

@@ -1,8 +1,8 @@
 import type { Awaitable } from '@antfu/utils'
 import type { ResolvedSlidevOptions } from '@slidev/types'
-import type { PluginContext } from 'rollup'
+import type { Rollup } from 'vite'
 
 export interface VirtualModuleTemplate {
   id: string
-  getContent: (this: PluginContext, options: ResolvedSlidevOptions) => Awaitable<string>
+  getContent: (this: Rollup.PluginContext, options: ResolvedSlidevOptions) => Awaitable<string>
 }

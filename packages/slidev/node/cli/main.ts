@@ -86,11 +86,6 @@ cli.command(
       choices: ['error', 'warn', 'info', 'silent'],
       describe: 'log level',
     })
-    .option('inspect', {
-      default: false,
-      type: 'boolean',
-      describe: 'enable the inspect plugin for debugging',
-    })
     .option('force', {
       alias: 'f',
       default: false,
@@ -109,7 +104,7 @@ cli.command(
     })
     .strict()
     .help(),
-  async ({ entry, theme, port: userPort, open, log, remote, force, inspect, bind, base }) => {
+  async ({ entry, theme, port: userPort, open, log, remote, force, bind, base }) => {
     let server: ViteDevServer | undefined
     let port = 3030
 
@@ -127,7 +122,7 @@ cli.command(
     }
 
     async function initServer() {
-      const options = await resolveOptions({ entry, remote, theme, inspect, base }, 'dev')
+      const options = await resolveOptions({ entry, remote, theme, base }, 'dev')
       const host = remote !== undefined ? bind : 'localhost'
       port = userPort || await getPort({
         port: 3030,
@@ -326,19 +321,14 @@ cli.command(
       type: 'boolean',
       describe: 'exclude speaker notes from the built output',
     })
-    .option('inspect', {
-      default: false,
-      type: 'boolean',
-      describe: 'enable the inspect plugin for debugging',
-    })
     .strict()
     .help(),
   async (args) => {
-    const { entry, theme, base, download, out, inspect, 'without-notes': withoutNotes } = args
+    const { entry, theme, base, download, out, 'without-notes': withoutNotes } = args
     const { build } = await import('../commands/build')
 
     for (const entryFile of entry as unknown as string[]) {
-      const options = await resolveOptions({ entry: entryFile, theme, inspect, download, base, withoutNotes }, 'build')
+      const options = await resolveOptions({ entry: entryFile, theme, download, base, withoutNotes }, 'build')
 
       printInfo(options)
       await build(
@@ -703,8 +693,6 @@ function printInfo(
     console.log(`${dim('  slides overview ')}    > ${blue(`${baseUrl}${overviewPath}`)}`)
     if (options.utils.define.__SLIDEV_FEATURE_BROWSER_EXPORTER__)
       console.log(`${dim('  export slides')}       > ${blue(`${baseUrl}/export/`)}`)
-    if (options.inspect)
-      console.log(`${dim('  vite inspector')}      > ${yellow(`${baseUrl}/__inspect/`)}`)
 
     let lastRemoteUrl = ''
 

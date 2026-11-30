@@ -14,11 +14,13 @@ trustPolicy: no-downgrade
 trustPolicyExclude:
   - langium
 
+# Courseware: only the packages the decks load. docs/, demo/, cypress/ and the
+# create-* starters stay in the tree for upstream merges but are not installed.
 packages:
-  - packages/*
-  - demo/*
-  - cypress/fixtures/*
-  - docs
+  - packages/client
+  - packages/parser
+  - packages/slidev
+  - packages/types
 
 strictPeerDependencies: false
 linkWorkspacePackages: true
