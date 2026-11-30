@@ -7,10 +7,8 @@ import { fileURLToPath } from 'node:url'
 import { parseNi, run } from '@antfu/ni'
 import { ensurePrefix, slash } from '@antfu/utils'
 import { underline, yellow } from 'ansis'
-import globalDirs from 'global-directory'
 import { resolvePath } from 'mlly'
 import prompts from 'prompts'
-import { resolveGlobal } from 'resolve-global'
 import { findClosestPkgJsonPath, findDepPkgJsonPath } from 'vitefu'
 
 const RE_PATH_SEPARATOR = /[/\\]/
@@ -44,13 +42,6 @@ export async function resolveImportPath(importName: string, ensure = false) {
   }
   catch { }
 
-  if (isInstalledGlobally.value) {
-    try {
-      return resolveGlobal(importName)
-    }
-    catch { }
-  }
-
   if (ensure)
     throw new Error(`Failed to resolve package "${importName}"`)
 }
@@ -74,12 +65,6 @@ export async function findGlobalPkgRoot(name: string, ensure = false) {
   const localPath = await findDepPkgJsonPath(name, cliRoot)
   if (localPath)
     return dirname(localPath)
-  const yarnPath = join(globalDirs.yarn.packages, name)
-  if (existsSync(`${yarnPath}/package.json`))
-    return yarnPath
-  const npmPath = join(globalDirs.npm.packages, name)
-  if (existsSync(`${npmPath}/package.json`))
-    return npmPath
   if (ensure)
     throw new Error(`Failed to resolve global package "${name}"`)
 }
@@ -242,9 +227,7 @@ export async function getRoots(entry?: string): Promise<RootsInfo> {
   if (!entry)
     throw new Error('[slidev] Cannot find roots without entry')
   const userRoot = dirname(entry)
-  isInstalledGlobally.value
-    = slash(relative(userRoot, process.argv[1])).includes('/.pnpm/')
-      || (await import('is-installed-globally')).default
+  isInstalledGlobally.value = slash(relative(userRoot, process.argv[1])).includes('/.pnpm/')
   const clientRoot = await findPkgRoot('@slidev/client', cliRoot, true)
   const closestPkgRoot = dirname(await findClosestPkgJsonPath(userRoot) || userRoot)
   const userPkgJson = await getUserPkgJson(closestPkgRoot)

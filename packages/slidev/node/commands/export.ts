@@ -938,15 +938,7 @@ async function importPlaywright(): Promise<typeof import('playwright-chromium')>
     catch { }
   }
 
-  // 3. resolve from global registry
-  const { resolveGlobal } = await import('resolve-global')
-  try {
-    const imported = await import(resolveGlobal('playwright-chromium'))
-    return imported.default ?? imported
-  }
-  catch { }
-
-  // 4. resolve from current @slidev/cli installation
+  // 3. resolve from current @slidev/cli installation
   try {
     return await import('playwright-chromium')
   }

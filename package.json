@@ -39,7 +39,6 @@
     "eslint-plugin-format": "catalog:dev",
     "katex": "catalog:frontend",
     "lint-staged": "catalog:dev",
-    "playwright-chromium": "catalog:dev",
     "shiki": "catalog:frontend",
     "simple-git-hooks": "catalog:dev",
     "tsdown": "catalog:dev",

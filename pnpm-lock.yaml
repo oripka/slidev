@@ -355,9 +355,6 @@ importers:
       lint-staged:
         specifier: catalog:dev
         version: 16.4.0
-      playwright-chromium:
-        specifier: catalog:dev
-        version: 1.59.1
       shiki:
         specifier: catalog:frontend
         version: 4.0.2
@@ -539,15 +536,9 @@ importers:
       get-port-please:
         specifier: catalog:prod
         version: 3.2.0
-      global-directory:
-        specifier: catalog:prod
-        version: 5.0.0
       htmlparser2:
         specifier: catalog:prod
         version: 12.0.0
-      is-installed-globally:
-        specifier: catalog:prod
-        version: 1.0.0
       jiti:
         specifier: catalog:prod
         version: 2.6.1
@@ -593,9 +584,6 @@ importers:
       resolve-from:
         specifier: catalog:prod
         version: 5.0.0
-      resolve-global:
-        specifier: catalog:prod
-        version: 2.0.0
       semver:
         specifier: catalog:prod
         version: 7.7.4
