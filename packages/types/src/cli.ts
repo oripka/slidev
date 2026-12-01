@@ -14,7 +14,6 @@ export interface ExportArgs extends CommonArgs {
   'dark'?: boolean
   'with-clicks'?: boolean
   'executable-path'?: string
-  'with-toc'?: boolean
   'per-slide'?: boolean
   'scale'?: number
   'omit-background'?: boolean

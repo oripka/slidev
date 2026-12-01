@@ -66,7 +66,6 @@ const EXPORT_OPTIONS: OptionsSpec = {
   'dark': { type: 'boolean', describe: 'export as dark theme' },
   'with-clicks': { type: 'boolean', alias: 'c', describe: 'export pages for every clicks' },
   'executable-path': { type: 'string', describe: 'executable to override playwright bundled browser' },
-  'with-toc': { type: 'boolean', describe: 'export pages with outline' },
   'per-slide': { type: 'boolean', describe: 'export slide by slide' },
   'scale': { type: 'number', describe: 'scale factor for image export' },
   'omit-background': { type: 'boolean', describe: 'export png pages without the default browser background' },

@@ -28,15 +28,14 @@
   "files": [
     "bin",
     "dist",
-    "skills",
-    "template.md"
+    "skills"
   ],
   "engines": {
     "node": ">=20.12.0"
   },
   "scripts": {
     "build": "tsdown node/index.ts node/cli.ts",
-    "dev": "nr build --watch",
+    "dev": "pnpm run build --watch",
     "prepublishOnly": "npm run build",
     "start": "tsx node/cli.ts"
   },
@@ -49,12 +48,10 @@
     }
   },
   "dependencies": {
-    "@antfu/ni": "catalog:prod",
     "@antfu/utils": "catalog:frontend",
     "@iconify-json/carbon": "catalog:icons",
     "@iconify-json/ph": "catalog:icons",
     "@iconify-json/svg-spinners": "catalog:icons",
-    "@lillallol/outline-pdf": "catalog:prod",
     "@shikijs/markdown-it": "catalog:frontend",
     "@slidev/client": "workspace:*",
     "@slidev/parser": "workspace:*",
@@ -71,7 +68,6 @@
     "get-port-please": "catalog:prod",
     "jiti": "catalog:prod",
     "katex": "catalog:frontend",
-    "local-pkg": "catalog:prod",
     "magic-string": "catalog:prod",
     "magic-string-stack": "catalog:prod",
     "markdown-exit": "catalog:prod",
@@ -80,7 +76,6 @@
     "pdf-lib": "catalog:prod",
     "picomatch": "catalog:prod",
     "postcss-nested": "catalog:dev",
-    "prompts": "catalog:prod",
     "resolve-from": "catalog:prod",
     "semver": "catalog:prod",
     "shiki": "catalog:frontend",
@@ -93,7 +88,6 @@
     "unplugin-vue-markdown": "catalog:prod",
     "uqr": "catalog:prod",
     "vite": "catalog:prod",
-    "vite-plugin-static-copy": "catalog:prod",
     "vite-plugin-vue-server-ref": "catalog:prod",
     "vitefu": "catalog:dev",
     "vue": "catalog:frontend",

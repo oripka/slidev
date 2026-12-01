@@ -30,7 +30,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "dev": "nr build --watch",
+    "dev": "pnpm run build --watch",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {

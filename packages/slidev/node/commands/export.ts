@@ -1,15 +1,13 @@
-import type { ExportArgs, ResolvedHandoutOptions, ResolvedSlidevOptions, SlideInfo, TocItem } from '@slidev/types'
+import type { ExportArgs, ResolvedHandoutOptions, ResolvedSlidevOptions, SlideInfo } from '@slidev/types'
 import { Buffer } from 'node:buffer'
 import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path, { dirname, relative } from 'node:path'
 import process from 'node:process'
 import { clearUndefined, ensureSuffix, slash } from '@antfu/utils'
-import { outlinePdfFactory } from '@lillallol/outline-pdf'
 import { parseRangeString } from '@slidev/parser/core'
 import { blue, cyan, dim, green, yellow } from 'ansis'
 import { resolve } from 'mlly'
-import * as pdfLib from 'pdf-lib'
 import { PDFDocument } from 'pdf-lib'
 import { getRoots } from '../resolver'
 
@@ -35,7 +33,6 @@ export interface ExportOptions {
   height?: number
   withClicks?: boolean
   executablePath?: string
-  withToc?: boolean
   /**
    * Render slides slide by slide. Works better with global components, but will break cross slide links and TOC in PDF.
    * @default false
@@ -61,34 +58,6 @@ export function resolveHandoutPageInclusion(roots: string[]) {
     includeCover,
     includeEnding,
   }
-}
-
-function addToTree(tree: TocItem[], info: SlideInfo, slideIndexes: Record<number, number>, level = 1) {
-  const titleLevel = info.level
-  if (titleLevel && titleLevel > level && tree.length > 0 && tree[tree.length - 1].titleLevel < titleLevel) {
-    addToTree(tree[tree.length - 1].children, info, slideIndexes, level + 1)
-  }
-  else {
-    tree.push({
-      no: info.index,
-      children: [],
-      level,
-      titleLevel: titleLevel ?? level,
-      path: String(slideIndexes[info.index + 1]),
-      hideInToc: Boolean(info.frontmatter?.hideInToc),
-      title: info.title,
-    })
-  }
-}
-
-function makeOutline(tree: TocItem[]): string {
-  return tree.map(({ title, path, level, children }) => {
-    const rootOutline = title ? `${path}|${'-'.repeat(level - 1)}|${title}` : null
-
-    const childrenOutline = makeOutline(children)
-
-    return childrenOutline.length > 0 ? `${rootOutline}\n${childrenOutline}` : rootOutline
-  }).filter(outline => !!outline).join('\n')
 }
 
 function isSlideSkippedInPrint(slide: SlideInfo | undefined) {
@@ -306,7 +275,6 @@ export async function exportSlides({
   height = 1080,
   withClicks = false,
   executablePath = undefined,
-  withToc = false,
   perSlide = false,
   scale = 1,
   waitUntil,
@@ -646,24 +614,6 @@ export async function exportSlides({
       await page.waitForTimeout(wait)
   }
 
-  async function getSlidesIndex() {
-    const clicksBySlide: Record<string, number> = {}
-    const slides = page.locator('.print-slide-container')
-    const count = await slides.count()
-    for (let i = 0; i < count; i++) {
-      const id = (await slides.nth(i).getAttribute('id')) || ''
-      const path = Number(id.split('-')[0])
-      clicksBySlide[path] = (clicksBySlide[path] || 0) + 1
-    }
-
-    const slideIndexes = Object.fromEntries(Object.entries(clicksBySlide)
-      .reduce<[string, number][]>((acc, [path, clicks], i) => {
-        acc.push([path, clicks + (acc[i - 1]?.[1] ?? 0)])
-        return acc
-      }, []))
-    return slideIndexes
-  }
-
   function getClicksFromUrl(url: string) {
     return url.match(RE_CLICKS_PARAM)?.[1]
   }
@@ -707,7 +657,7 @@ export async function exportSlides({
       progress.update(++idx)
     }
 
-    let mergedPdf = await PDFDocument.create({})
+    const mergedPdf = await PDFDocument.create({})
     for (const pdfBytes of buffers) {
       const pdf = await PDFDocument.load(pdfBytes)
       const copiedPages = await mergedPdf.copyPages(pdf, pdf.getPageIndices())
@@ -716,11 +666,7 @@ export async function exportSlides({
       })
     }
 
-    // Edit generated PDF: add metadata and (optionally) TOC
     addPdfMetadata(mergedPdf)
-
-    if (withToc)
-      mergedPdf = await addTocToPdf(mergedPdf)
 
     const buffer = await mergedPdf.save()
     await fs.writeFile(output, buffer)
@@ -742,14 +688,11 @@ export async function exportSlides({
       preferCSSPageSize: true,
     })
 
-    // Edit generated PDF: add metadata and (optionally) TOC
+    // Edit generated PDF: add metadata
     let pdfData = await fs.readFile(output)
-    let pdf = await PDFDocument.load(pdfData)
+    const pdf = await PDFDocument.load(pdfData)
 
     addPdfMetadata(pdf)
-
-    if (withToc)
-      pdf = await addTocToPdf(pdf)
 
     pdfData = Buffer.from(await pdf.save())
     await fs.writeFile(output, pdfData)
@@ -853,20 +796,6 @@ export async function exportSlides({
     }
   }
 
-  async function addTocToPdf(pdf: PDFDocument): Promise<PDFDocument> {
-    const outlinePdf = outlinePdfFactory(pdfLib)
-    const slideIndexes = await getSlidesIndex()
-
-    const tocTree = slides.filter(slide => slide.title && !isSlideSkippedInPrint(slide))
-      .reduce((acc: TocItem[], slide) => {
-        addToTree(acc, slide, slideIndexes)
-        return acc
-      }, [])
-
-    const outline = makeOutline(tocTree)
-
-    return await outlinePdf({ outline, pdf })
-  }
 }
 
 export function getExportOptions(args: ExportArgs, options: ResolvedSlidevOptions, outFilename?: string): Omit<ExportOptions, 'port' | 'base'> {
@@ -877,7 +806,6 @@ export function getExportOptions(args: ExportArgs, options: ResolvedSlidevOption
       waitUntil: args['wait-until'],
       withClicks: args['with-clicks'],
       executablePath: args['executable-path'],
-      withToc: args['with-toc'],
       perSlide: args['per-slide'],
       omitBackground: args['omit-background'],
     }),
@@ -894,7 +822,6 @@ export function getExportOptions(args: ExportArgs, options: ResolvedSlidevOption
     dark,
     withClicks,
     executablePath,
-    withToc,
     perSlide,
     scale,
     omitBackground,
@@ -919,7 +846,6 @@ export function getExportOptions(args: ExportArgs, options: ResolvedSlidevOption
     height: Math.round(options.data.config.canvasWidth / options.data.config.aspectRatio),
     withClicks: withClicks ?? false,
     executablePath,
-    withToc: withToc || false,
     perSlide: perSlide || false,
     scale: scale || 2,
     omitBackground: omitBackground ?? false,

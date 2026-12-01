@@ -13,7 +13,6 @@
     "test": "vitest test"
   },
   "devDependencies": {
-    "@antfu/ni": "catalog:prod",
     "@antfu/utils": "catalog:frontend",
     "@shikijs/markdown-it": "catalog:frontend",
     "@slidev/cli": "workspace:*",
@@ -23,7 +22,6 @@
     "@types/js-yaml": "catalog:types",
     "@types/katex": "catalog:types",
     "@types/node": "catalog:types",
-    "@types/prompts": "catalog:types",
     "@types/resolve": "catalog:types",
     "@types/semver": "catalog:types",
     "@vue/compiler-sfc": "catalog:demo",

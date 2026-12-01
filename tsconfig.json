@@ -37,5 +37,5 @@
     "./packages/**/*.vue",
     "./test/**/*.ts"
   ],
-  "exclude": ["**/dist/**", "**/node_modules/**", "./packages/create-app/**", "./packages/create-theme/**", "./cypress.config.ts", "./taze.config.ts"]
+  "exclude": ["**/dist/**", "**/node_modules/**"]
 }

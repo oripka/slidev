@@ -4,7 +4,6 @@ import type { VitePluginConfig as UnoCSSConfig } from '@unocss/vite'
 import type Icons from 'unplugin-icons/vite'
 import type Components from 'unplugin-vue-components/vite'
 import type Markdown from 'unplugin-vue-markdown/vite'
-import type { ViteStaticCopyOptions } from 'vite-plugin-static-copy'
 import type ServerRef from 'vite-plugin-vue-server-ref'
 
 export interface SlidevPluginOptions {
@@ -14,7 +13,6 @@ export interface SlidevPluginOptions {
   icons?: ArgumentsType<typeof Icons>[0]
   serverRef?: ArgumentsType<typeof ServerRef>[0]
   unocss?: UnoCSSConfig
-  staticCopy?: ViteStaticCopyOptions
 }
 
 // extend vite.config.ts

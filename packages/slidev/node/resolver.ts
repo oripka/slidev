@@ -1,14 +1,12 @@
 import type { RootsInfo } from '@slidev/types'
 import { existsSync } from 'node:fs'
-import { copyFile, readFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
-import { parseNi, run } from '@antfu/ni'
 import { ensurePrefix, slash } from '@antfu/utils'
 import { underline, yellow } from 'ansis'
 import { resolvePath } from 'mlly'
-import prompts from 'prompts'
 import { findClosestPkgJsonPath, findDepPkgJsonPath } from 'vitefu'
 
 const RE_PATH_SEPARATOR = /[/\\]/
@@ -74,21 +72,8 @@ export async function resolveEntry(entryRaw: string) {
     entryRaw += '.md'
   const entry = resolve(entryRaw)
   if (!existsSync(entry)) {
-    // Check if stdin is available for prompts (i.e., is a TTY)
-    if (!process.stdin.isTTY) {
-      console.error(`Entry file "${entry}" does not exist and cannot prompt for confirmation`)
-      process.exit(1)
-    }
-    const { create } = await prompts({
-      name: 'create',
-      type: 'confirm',
-      initial: 'Y',
-      message: `Entry file ${yellow(`"${entry}"`)} does not exist, do you want to create it?`,
-    })
-    if (create)
-      await copyFile(resolve(cliRoot, 'template.md'), entry)
-    else
-      process.exit(0)
+    console.error(`Entry file ${yellow(`"${entry}"`)} does not exist`)
+    process.exit(1)
   }
   return slash(entry)
 }
@@ -97,27 +82,9 @@ export async function resolveEntry(entryRaw: string) {
  * Create a resolver for theme or addon
  */
 export function createResolver(type: 'theme' | 'addon', officials: Record<string, string>) {
-  async function promptForInstallation(pkgName: string) {
-    // Check if stdin is available for prompts (i.e., is a TTY)
-    if (!process.stdin.isTTY) {
-      console.error(`The ${type} "${pkgName}" was not found and cannot prompt for installation`)
-      process.exit(1)
-    }
-
-    const { confirm } = await prompts({
-      name: 'confirm',
-      initial: 'Y',
-      type: 'confirm',
-      message: `The ${type} "${pkgName}" was not found ${underline(isInstalledGlobally.value ? 'globally' : 'in your project')}, do you want to install it now?`,
-    })
-
-    if (!confirm)
-      process.exit(1)
-
-    if (isInstalledGlobally.value)
-      await run(parseNi, ['-g', pkgName])
-    else
-      await run(parseNi, [pkgName])
+  function reportMissing(pkgName: string): never {
+    console.error(`The ${type} ${yellow(`"${pkgName}"`)} was not found ${underline('in your project')}; install it with your package manager.`)
+    process.exit(1)
   }
 
   return async function (name: string, importer: string): Promise<[name: string, root: string | null]> {
@@ -158,8 +125,7 @@ export function createResolver(type: 'theme' | 'addon', officials: Record<string
 
     // fallback to prompt install
     const pkgName = officials[name] ?? (name[0] === '@' ? name : `slidev-${type}-${name}`)
-    await promptForInstallation(pkgName)
-    return [pkgName, await findPkgRoot(pkgName, importer, true)]
+    reportMissing(pkgName)
   }
 }
 

@@ -24,7 +24,7 @@
   },
   "scripts": {
     "build": "tsdown src/index.ts",
-    "dev": "nr build --watch",
+    "dev": "pnpm run build --watch",
     "prepublishOnly": "npm run build"
   },
   "dependencies": {
@@ -36,7 +36,6 @@
     "shiki": "catalog:frontend",
     "unplugin-icons": "catalog:prod",
     "unplugin-vue-markdown": "catalog:prod",
-    "vite-plugin-static-copy": "catalog:prod",
     "vite-plugin-vue-server-ref": "catalog:prod",
     "vue": "catalog:frontend",
     "vue-router": "catalog:frontend"

@@ -17,8 +17,7 @@ ignoredOptionalDependencies:
 trustPolicyExclude:
   - langium
 
-# Courseware: only the packages the decks load. docs/, demo/, cypress/ and the
-# create-* starters stay in the tree for upstream merges but are not installed.
+# Courseware: only the packages the decks load.
 packages:
   - packages/client
   - packages/parser
