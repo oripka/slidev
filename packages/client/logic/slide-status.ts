@@ -105,6 +105,25 @@ export function getPrevSlideInWalk(routes: SlideRoute[], currentNo: number) {
     : getPrevNavigableSlide(routes, currentNo)
 }
 
+/**
+ * The `count` slides after slide `afterNo`: by default the presented sequence (skipped slides
+ * and hidden solutions left out), with `includeHidden` every following slide.
+ */
+export function getUpcomingSlides(routes: SlideRoute[], afterNo: number, count: number, includeHidden = false) {
+  const list: SlideRoute[] = []
+  let no = afterNo
+  while (list.length < count) {
+    const next = includeHidden
+      ? routes.find(route => route.no > no)
+      : getNextNavigableSlide(routes, no)
+    if (!next)
+      break
+    list.push(next)
+    no = next.no
+  }
+  return list
+}
+
 /** The skipped slides and hidden solutions that directly follow a slide. */
 export function getHiddenSlidesAfter(routes: SlideRoute[], currentNo: number) {
   const hidden: SlideRoute[] = []

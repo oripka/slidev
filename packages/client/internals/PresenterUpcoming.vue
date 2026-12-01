@@ -1,11 +1,10 @@
 <script setup lang="ts">
-import type { SlideRoute } from '@slidev/types'
 import { useElementSize } from '@vueuse/core'
-import { computed, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { createClicksContextBase } from '../composables/useClicks'
 import { useNav } from '../composables/useNav'
 import { slideAspect } from '../env'
-import { getNextNavigableSlide, isSlideOutOfSequence } from '../logic/slide-status'
+import { getUpcomingSlides, isSlideOutOfSequence } from '../logic/slide-status'
 import { presenterShowUpcoming, presenterUpcomingIncludesHidden } from '../state'
 import IconButton from './IconButton.vue'
 import SlideContainer from './SlideContainer.vue'
@@ -23,22 +22,16 @@ const props = withDefaults(defineProps<{
   inFocus?: boolean
 }>(), { count: 3, inFocus: true })
 
-const { slides } = useNav()
+const { slides, go } = useNav()
 
-const upcoming = computed(() => {
-  const list: SlideRoute[] = []
-  let no = props.after
-  while (list.length < slots.value) {
-    const next = presenterUpcomingIncludesHidden.value
-      ? slides.value.find(route => route.no > no)
-      : getNextNavigableSlide(slides.value, no)
-    if (!next)
-      break
-    list.push(next)
-    no = next.no
-  }
-  return list
-})
+const upcoming = computed(() => getUpcomingSlides(slides.value, props.after, shown.value, presenterUpcomingIncludesHidden.value))
+
+// Jump there; drop the focus so arrow and number keys keep working (shortcuts pause while a
+// button is focused).
+function jump(no: number, e: MouseEvent) {
+  (e.currentTarget as HTMLElement | null)?.blur()
+  go(no)
+}
 
 // Each preview shows the slide before its first click.
 const contexts = computed(() => upcoming.value.map(route =>
@@ -68,26 +61,53 @@ const layout = computed(() => {
 
 // A grid with a free cell (3 slides in 2 x 2) gets one more upcoming slide instead.
 const slots = computed(() => Math.max(props.count, layout.value.cols * layout.value.rows))
+
+// Scrolling shows further slides: one row more than fits is always there (so the list can
+// scroll), and each time the end comes into view another row is added, up to MAX_AHEAD.
+// Previews render whole slides, so they are added as needed rather than all at once.
+const MAX_AHEAD = 60
+const extraRows = ref(1)
+const shown = computed(() => Math.min(MAX_AHEAD, slots.value + extraRows.value * layout.value.cols))
+
+function onScroll() {
+  const el = list.value
+  if (!el || shown.value >= MAX_AHEAD)
+    return
+  if (el.scrollTop + el.clientHeight >= el.scrollHeight - layout.value.h)
+    extraRows.value++
+}
+
+// A new position starts again at the top.
+watch(() => props.after, async () => {
+  extraRows.value = 1
+  await nextTick()
+  list.value?.scrollTo({ top: 0 })
+})
 </script>
 
 <template>
   <div class="h-full grid grid-rows-[minmax(0,1fr)_min-content]">
     <div
       ref="list"
-      class="min-h-0 min-w-0 overflow-hidden p-2 lg:p-3"
+      class="upcoming-list min-h-0 min-w-0 overflow-y-auto overflow-x-hidden p-2 lg:p-3"
+      @scroll.passive="onScroll"
     >
       <div
-        class="h-full w-full grid content-center justify-center"
+        class="min-h-full w-full grid justify-center"
         :style="{
+          alignContent: 'safe center',
           gap: `${GAP}px`,
           gridTemplateColumns: `repeat(${layout.cols}, ${Math.max(0, layout.w)}px)`,
           gridAutoRows: `${Math.max(0, layout.h)}px`,
         }"
-        >
-        <div
+      >
+        <button
           v-for="(route, i) in upcoming"
           :key="route.no"
-          class="relative border border-main rounded overflow-hidden"
+          type="button"
+          class="upcoming-cell relative border border-main rounded overflow-hidden text-left cursor-pointer"
+          :title="`Go to slide ${route.no}${i < 8 ? ` (key ${i + 2})` : ''}`"
+          @click="jump(route.no, $event)"
         >
           <SlideContainer>
             <SlideWrapper
@@ -101,7 +121,8 @@ const slots = computed(() => Math.max(props.count, layout.value.cols * layout.va
               · hidden
             </template>
           </div>
-      </div>
+          <kbd v-if="i < 8" class="absolute right-1 top-1 px1.5 rounded bg-main border border-main text-xs font-mono op70">{{ i + 2 }}</kbd>
+        </button>
       </div>
       <div v-if="!upcoming.length" class="h-full flex justify-center items-center text-gray-500">
         No more slides
@@ -122,3 +143,20 @@ const slots = computed(() => Math.max(props.count, layout.value.cols * layout.va
     </div>
   </div>
 </template>
+
+<style scoped>
+.upcoming-list {
+  /* keep the width the same whether or not the scrollbar shows, so the layout does not jump */
+  scrollbar-gutter: stable;
+}
+
+.upcoming-cell :deep(.slidev-slide-container) {
+  pointer-events: none;
+}
+
+.upcoming-cell:hover,
+.upcoming-cell:focus-visible {
+  outline: 2px solid var(--slidev-theme-primary);
+  outline-offset: -2px;
+}
+</style>

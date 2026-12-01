@@ -31,8 +31,8 @@ import TimerInlined from '../internals/TimerInlined.vue'
 import { onContextMenu } from '../logic/contextMenu'
 import { findSlidePlace, getSlideModules } from '../logic/modules'
 import { registerShortcuts } from '../logic/shortcuts'
-import { isSlideOutOfSequence } from '../logic/slide-status'
-import { decreasePresenterFontSize, increasePresenterFontSize, presenterLayout, presenterNotesFontSize, presenterShowUpcoming, showEditor, showPresenterCursor } from '../state'
+import { getUpcomingSlides, isSlideOutOfSequence } from '../logic/slide-status'
+import { decreasePresenterFontSize, increasePresenterFontSize, isInputting, isOnFocus, presenterLayout, presenterNotesFontSize, presenterShowUpcoming, presenterUpcomingIncludesHidden, shortcutsEnabled, shortcutsLocked, showEditor, showPresenterCursor } from '../state'
 import { sharedState } from '../state/shared'
 
 const inFocus = useWindowFocus()
@@ -54,6 +54,8 @@ const {
   nextRoute,
   slides,
   getPrimaryClicks,
+  next,
+  go,
 } = useNav()
 const { isDrawing } = useDrawings()
 
@@ -93,6 +95,22 @@ watch(
   },
   { immediate: true },
 )
+
+// Keys 2-9 jump that many slides ahead ("Next" counts as 1), along the same sequence the
+// upcoming previews show: presented slides only, or every slide with "include hidden".
+useEventListener('keydown', (e: KeyboardEvent) => {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat)
+    return
+  if (!/^[2-9]$/.test(e.key) || isInputting.value || isOnFocus.value || !shortcutsEnabled.value || shortcutsLocked.value || notesEditing.value)
+    return
+  const steps = Number(e.key)
+  const after = nextFrame.value ? nextFrame.value[0].no : currentSlideNo.value
+  const target = getUpcomingSlides(slides.value, after, steps - 1, presenterUpcomingIncludesHidden.value)[steps - 2]
+  if (target) {
+    e.preventDefault()
+    go(target.no)
+  }
+})
 
 const mainSlideMode = useLocalStorage<'slides' | 'mirror'>('slidev-presenter-main-slide-mode', 'slides')
 
@@ -362,7 +380,13 @@ onMounted(() => {
           title="Resize notes panel height"
           @pointerdown="onNotesRowResizeStart"
         />
-        <SlideContainer v-if="nextFrame && nextFrameClicksCtx" key="next">
+        <SlideContainer
+          v-if="nextFrame && nextFrameClicksCtx"
+          key="next"
+          class="cursor-pointer"
+          title="Go to next (→)"
+          @click="next()"
+        >
           <SlideWrapper
             :key="nextFrame[0].no"
             :clicks-context="nextFrameClicksCtx.context"
