@@ -96,14 +96,22 @@ watch(
   { immediate: true },
 )
 
-// Keys 2-9 jump that many slides ahead ("Next" counts as 1), along the same sequence the
+// One panel with the next step and the slides after it instead of "Next" and the notes
+const upcomingMode = computed(() => presenterShowUpcoming.value && !(SideEditor.value && showEditor.value))
+
+// Key 1 is the next step, keys 2-9 jump that many slides ahead, along the same sequence the
 // upcoming previews show: presented slides only, or every slide with "include hidden".
 useEventListener('keydown', (e: KeyboardEvent) => {
   if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat)
     return
-  if (!/^[2-9]$/.test(e.key) || isInputting.value || isOnFocus.value || !shortcutsEnabled.value || shortcutsLocked.value || notesEditing.value)
+  if (!/^[1-9]$/.test(e.key) || isInputting.value || isOnFocus.value || !shortcutsEnabled.value || shortcutsLocked.value || notesEditing.value)
     return
   const steps = Number(e.key)
+  if (steps === 1) {
+    e.preventDefault()
+    next()
+    return
+  }
   const after = nextFrame.value ? nextFrame.value[0].no : currentSlideNo.value
   const target = getUpcomingSlides(slides.value, after, steps - 1, presenterUpcomingIncludesHidden.value)[steps - 2]
   if (target) {
@@ -305,7 +313,7 @@ onMounted(() => {
     <div
       ref="gridContainer"
       class="grid-container"
-      :class="`layout${presenterLayout}`"
+      :class="[`layout${presenterLayout}`, upcomingMode ? 'merged' : '']"
       :style="{
         '--slidev-presenter-notes-width': `${notesWidth}px`,
         '--slidev-presenter-notes-row-size': `${notesRowSize}px`,
@@ -371,7 +379,15 @@ onMounted(() => {
           class="w-full pb2 px4 flex-none"
         />
       </div>
-      <div class="relative grid-section next flex flex-col p-2 lg:p-4">
+      <div v-if="upcomingMode" class="relative grid-section next">
+        <PresenterUpcoming
+          :next-route="nextFrame?.[0]"
+          :next-clicks="nextFrameClicksCtx?.context"
+          :after="nextFrame ? nextFrame[0].no : currentSlideNo"
+          :in-focus="inFocus"
+        />
+      </div>
+      <div v-else class="relative grid-section next flex flex-col p-2 lg:p-4">
         <div
           v-if="isNotesRowResizable && presenterLayout === 2"
           class="notes-row-resizer top-[-6px]"
@@ -405,7 +421,7 @@ onMounted(() => {
           </template>
         </div>
       </div>
-      <div ref="noteSection" class="relative grid-section note overflow-hidden">
+      <div v-if="!upcomingMode" ref="noteSection" class="relative grid-section note overflow-hidden">
         <div
           v-if="isNotesResizable && !isNotesOnRight && presenterLayout !== 3"
           class="notes-resizer right-[-6px]"
@@ -426,11 +442,6 @@ onMounted(() => {
 
         <SideEditor v-if="SideEditor && showEditor" class="h-full" />
 
-        <PresenterUpcoming
-          v-else-if="presenterShowUpcoming"
-          :after="nextFrame ? nextFrame[0].no : currentSlideNo"
-          :in-focus="inFocus"
-        />
 
         <div v-else class="h-full grid grid-rows-[1fr_min-content]">
           <NoteEditable
@@ -546,6 +557,47 @@ onMounted(() => {
     'note next'
     'main next'
     'bottom bottom';
+}
+
+/* Upcoming mode: "Next" and the notes become one panel (area next). */
+.grid-container.layout1.merged {
+  grid-template-areas:
+    'main main'
+    'next next'
+    'bottom bottom';
+}
+
+.grid-container.layout3.merged {
+  grid-template-areas:
+    'main next'
+    'main next'
+    'bottom bottom';
+}
+
+.grid-container.layout2.merged {
+  grid-template-areas:
+    'next main'
+    'next main'
+    'bottom bottom';
+}
+
+@media (max-aspect-ratio: 3/5) {
+  .grid-container.layout1.merged {
+    grid-template-areas:
+      'main'
+      'next'
+      'next'
+      'bottom';
+  }
+}
+
+@media (min-aspect-ratio: 1/1) {
+  .grid-container.layout1.merged {
+    grid-template-areas:
+      'main main next'
+      'main main next'
+      'bottom bottom bottom';
+  }
 }
 
 .grid-section {

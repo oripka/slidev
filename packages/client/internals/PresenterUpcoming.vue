@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ClicksContext, SlideRoute } from '@slidev/types'
 import { useElementSize } from '@vueuse/core'
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue'
 import { createClicksContextBase } from '../composables/useClicks'
@@ -11,38 +12,30 @@ import SlideContainer from './SlideContainer.vue'
 import SlideWrapper from './SlideWrapper.vue'
 
 /**
- * Presenter panel in place of the speaker notes: the slides that follow the one shown under
- * "Next". By default it walks the presented sequence (like the presenter's navigation);
- * with "include hidden" it lists every following slide and marks the hidden ones.
+ * Presenter panel that replaces "Next" and the speaker notes: the next step first, then the
+ * slides that follow. By default it walks the presented sequence (like the presenter's
+ * navigation); with "include hidden" it lists every following slide and marks the hidden ones.
+ * A click jumps there; keys 1-9 do the same (see pages/presenter.vue).
  */
 const props = withDefaults(defineProps<{
-  /** Number of the slide shown under "Next" (the current one while it still has clicks) */
+  /** What a step forward shows: the next slide, or the current one at its next click */
+  nextRoute?: SlideRoute
+  nextClicks?: ClicksContext
+  /** Number of the slide shown as "Next"; the list continues after it */
   after: number
+  /** Cells that fit without scrolling, the next step included */
   count?: number
   inFocus?: boolean
-}>(), { count: 3, inFocus: true })
+}>(), { count: 4, inFocus: true })
 
-const { slides, go } = useNav()
+const { slides, go, next } = useNav()
 
-const upcoming = computed(() => getUpcomingSlides(slides.value, props.after, shown.value, presenterUpcomingIncludesHidden.value))
-
-// Jump there; drop the focus so arrow and number keys keep working (shortcuts pause while a
-// button is focused).
-function jump(no: number, e: MouseEvent) {
-  (e.currentTarget as HTMLElement | null)?.blur()
-  go(no)
-}
-
-// Each preview shows the slide before its first click.
-const contexts = computed(() => upcoming.value.map(route =>
-  createClicksContextBase(ref(0), route.meta.slide?.frontmatter.clicksStart ?? 0, route.meta.clicks),
-))
-
-// Lay the previews out in the grid (1 row, 1 column, or e.g. 2 x 2) that gives the largest
-// slides in this panel; each cell is cut to the slide's aspect ratio, so no frame space is left.
+// Lay the cells out in the grid (1 row, 1 column, 2 x 2 …) that gives the largest slides;
+// each cell is a slide-shaped preview with a caption line below it.
 const list = useTemplateRef<HTMLElement>('list')
 const { width, height } = useElementSize(list)
 const GAP = 8
+const CAPTION = 22
 const layout = computed(() => {
   const n = Math.max(1, props.count)
   const ratio = slideAspect.value
@@ -51,7 +44,7 @@ const layout = computed(() => {
     const rows = Math.ceil(n / cols)
     const w = Math.floor(Math.min(
       (width.value - GAP * (cols - 1)) / cols,
-      ((height.value - GAP * (rows - 1)) / rows) * ratio,
+      ((height.value - GAP * (rows - 1)) / rows - CAPTION) * ratio,
     ))
     if (w > best.w)
       best = { cols, rows, w }
@@ -59,19 +52,35 @@ const layout = computed(() => {
   return { ...best, h: Math.floor(best.w / ratio) }
 })
 
-// A grid with a free cell (3 slides in 2 x 2) gets one more upcoming slide instead.
-const slots = computed(() => Math.max(props.count, layout.value.cols * layout.value.rows))
-
-// Scrolling shows further slides: one row more than fits is always there (so the list can
-// scroll), and each time the end comes into view another row is added, up to MAX_AHEAD.
-// Previews render whole slides, so they are added as needed rather than all at once.
+// A grid with a free cell gets one more slide; scrolling adds a row at a time. One row more
+// than fits is always there, so the list can scroll. Previews render whole slides, so they
+// are added as needed, up to MAX_AHEAD.
 const MAX_AHEAD = 60
 const extraRows = ref(1)
-const shown = computed(() => Math.min(MAX_AHEAD, slots.value + extraRows.value * layout.value.cols))
+const slots = computed(() => Math.max(props.count, layout.value.cols * layout.value.rows))
+const shownAfterNext = computed(() => Math.min(MAX_AHEAD, slots.value + extraRows.value * layout.value.cols - 1))
+
+const upcoming = computed(() => getUpcomingSlides(slides.value, props.after, shownAfterNext.value, presenterUpcomingIncludesHidden.value))
+const contexts = computed(() => upcoming.value.map(route =>
+  createClicksContextBase(ref(0), route.meta.slide?.frontmatter.clicksStart ?? 0, route.meta.clicks),
+))
+
+interface Cell {
+  key: string
+  route: SlideRoute
+  clicks: ClicksContext
+  isNext: boolean
+}
+const cells = computed<Cell[]>(() => [
+  ...(props.nextRoute && props.nextClicks
+    ? [{ key: 'next', route: props.nextRoute, clicks: props.nextClicks, isNext: true }]
+    : []),
+  ...upcoming.value.map((route, i) => ({ key: String(route.no), route, clicks: contexts.value[i], isNext: false })),
+])
 
 function onScroll() {
   const el = list.value
-  if (!el || shown.value >= MAX_AHEAD)
+  if (!el || shownAfterNext.value >= MAX_AHEAD)
     return
   if (el.scrollTop + el.clientHeight >= el.scrollHeight - layout.value.h)
     extraRows.value++
@@ -83,6 +92,21 @@ watch(() => props.after, async () => {
   await nextTick()
   list.value?.scrollTo({ top: 0 })
 })
+
+// Jump there; drop the focus so arrow and number keys keep working (shortcuts pause while a
+// button is focused).
+function open(cell: Cell, e: MouseEvent) {
+  (e.currentTarget as HTMLElement | null)?.blur()
+  if (cell.isNext)
+    next()
+  else
+    go(cell.route.no)
+}
+
+function caption(cell: Cell) {
+  const title = cell.route.meta.slide?.title || ''
+  return cell.isNext ? `Next · ${title}` : `${cell.route.no} · ${title}`
+}
 </script>
 
 <template>
@@ -98,38 +122,40 @@ watch(() => props.after, async () => {
           alignContent: 'safe center',
           gap: `${GAP}px`,
           gridTemplateColumns: `repeat(${layout.cols}, ${Math.max(0, layout.w)}px)`,
-          gridAutoRows: `${Math.max(0, layout.h)}px`,
+          gridAutoRows: `${Math.max(0, layout.h + CAPTION)}px`,
         }"
       >
         <button
-          v-for="(route, i) in upcoming"
-          :key="route.no"
+          v-for="(cell, i) in cells"
+          :key="cell.key"
           type="button"
-          class="upcoming-cell relative border border-main rounded overflow-hidden text-left cursor-pointer"
-          :title="`Go to slide ${route.no}${i < 8 ? ` (key ${i + 2})` : ''}`"
-          @click="jump(route.no, $event)"
+          class="upcoming-cell grid text-left cursor-pointer rounded"
+          :style="{ gridTemplateRows: `${Math.max(0, layout.h)}px ${CAPTION}px` }"
+          :title="`${cell.isNext ? 'Go to next' : `Go to slide ${cell.route.no}`}${i < 9 ? ` (key ${i + 1})` : ''}`"
+          @click="open(cell, $event)"
         >
-          <SlideContainer>
-            <SlideWrapper
-              :clicks-context="contexts[i]"
-              :route="route"
-              render-context="previewNext"
-            />
-          </SlideContainer>
-          <div class="absolute left-0 top-0 bg-main border-b border-r border-main px1.5 py0.5 op60 text-xs font-mono">
-            {{ route.no }}<template v-if="isSlideOutOfSequence(route)">
-              · hidden
-            </template>
+          <div class="preview relative border border-main rounded overflow-hidden">
+            <SlideContainer>
+              <SlideWrapper
+                :clicks-context="cell.clicks"
+                :route="cell.route"
+                render-context="previewNext"
+              />
+            </SlideContainer>
           </div>
-          <kbd v-if="i < 8" class="absolute right-1 top-1 px1.5 rounded bg-main border border-main text-xs font-mono op70">{{ i + 2 }}</kbd>
+          <div class="flex items-center gap-1.5 min-w-0 px0.5 text-xs leading-none">
+            <span class="truncate" :class="cell.isNext ? 'text-primary' : 'op70'">{{ caption(cell) }}</span>
+            <span v-if="isSlideOutOfSequence(cell.route)" class="flex-none op50">· hidden</span>
+            <kbd v-if="i < 9" class="ml-auto flex-none px1 py0.5 rounded border border-main font-mono op60">{{ i + 1 }}</kbd>
+          </div>
         </button>
       </div>
-      <div v-if="!upcoming.length" class="h-full flex justify-center items-center text-gray-500">
-        No more slides
+      <div v-if="!cells.length" class="h-full flex justify-center items-center text-gray-500">
+        End of the presentation
       </div>
     </div>
     <div class="border-t border-main py-1 px-2 text-sm transition flex items-center gap-1" :class="inFocus ? '' : 'op25'">
-      <IconButton title="Show speaker notes" @click="presenterShowUpcoming = false">
+      <IconButton title="Show next slide and speaker notes" @click="presenterShowUpcoming = false">
         <div class="i-carbon:notebook" />
       </IconButton>
       <IconButton
@@ -150,12 +176,12 @@ watch(() => props.after, async () => {
   scrollbar-gutter: stable;
 }
 
-.upcoming-cell :deep(.slidev-slide-container) {
+.upcoming-cell .preview :deep(.slidev-slide-container) {
   pointer-events: none;
 }
 
-.upcoming-cell:hover,
-.upcoming-cell:focus-visible {
+.upcoming-cell:hover .preview,
+.upcoming-cell:focus-visible .preview {
   outline: 2px solid var(--slidev-theme-primary);
   outline-offset: -2px;
 }
