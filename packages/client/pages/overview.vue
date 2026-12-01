@@ -251,7 +251,7 @@ onMounted(() => {
         </div>
         <div class="flex flex-col gap-2 my5" :style="{ width: `${cardWidth}px` }">
           <div
-            class="border rounded border-main overflow-hidden bg-main select-none h-max"
+            class="relative border rounded border-main overflow-hidden bg-main select-none h-max"
             :style="{ height: `${cardWidth / slideAspect + 2}px` }"
             :class="selectedSlideNo === route.no ? 'important:border-primary ring-2 ring-primary ring-op30' : ''"
             @dblclick="openSlideInNewTab(getSlidePath(route, false))"
@@ -259,7 +259,7 @@ onMounted(() => {
           >
             <div
               v-if="isSlideSkipped(route) || isSlidePrintHidden(route) || isSlideSolution(route)"
-              class="absolute left-18 top-7 z-1 flex gap-1 text-[10px] font-bold uppercase tracking-wide pointer-events-none"
+              class="absolute right-1.5 top-1.5 z-1 flex gap-1 text-[9px] leading-none font-bold uppercase tracking-wide pointer-events-none shadow-sm"
             >
               <span
                 v-if="isSlideSkipped(route)"

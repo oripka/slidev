@@ -285,7 +285,7 @@ watch(currentOverviewPage, async () => {
             >
               <div
                 v-if="isSlideSkipped(route) || isSlidePrintHidden(route) || isSlideSolution(route) || isSlideNew(route) || isSlideEdited(route)"
-                class="absolute left-2 top-2 z-1 flex gap-1 text-[10px] font-bold uppercase tracking-wide pointer-events-none"
+                class="absolute right-1.5 top-1.5 z-1 flex gap-1 text-[9px] leading-none font-bold uppercase tracking-wide pointer-events-none shadow-sm"
               >
                 <span
                   v-if="isSlideNew(route)"
