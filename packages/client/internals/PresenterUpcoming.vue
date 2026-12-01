@@ -61,8 +61,11 @@ const slots = computed(() => Math.max(props.count, layout.value.cols * layout.va
 const shownAfterNext = computed(() => Math.min(MAX_AHEAD, slots.value + extraRows.value * layout.value.cols - 1))
 
 const upcoming = computed(() => getUpcomingSlides(slides.value, props.after, shownAfterNext.value, presenterUpcomingIncludesHidden.value))
+// Slides further ahead show their final click: what they will hold, not their empty start.
+// (The next step itself is shown exactly as it will appear.)
+const FINAL_CLICK = 999
 const contexts = computed(() => upcoming.value.map(route =>
-  createClicksContextBase(ref(0), route.meta.slide?.frontmatter.clicksStart ?? 0, route.meta.clicks),
+  createClicksContextBase(ref(FINAL_CLICK), route.meta.slide?.frontmatter.clicksStart ?? 0, route.meta.clicks),
 ))
 
 interface Cell {
@@ -85,6 +88,38 @@ function onScroll() {
   if (el.scrollTop + el.clientHeight >= el.scrollHeight - layout.value.h)
     extraRows.value++
 }
+
+// Previews show each slide as it ends up: entrance animations would replay on every step and
+// leave the cells empty for a few seconds. Finite animations and transitions are fast-forwarded
+// to their end (whatever their fill); looping ones keep running.
+function settleAnimations() {
+  for (const a of list.value?.getAnimations({ subtree: true }) ?? []) {
+    const timing = a.effect?.getComputedTiming()
+    if (timing && Number.isFinite(timing.endTime as number)) {
+      try {
+        a.finish()
+      }
+      catch {}
+    }
+  }
+}
+watch(cells, async () => {
+  await nextTick()
+  // twice: once for what is there now, once for animations that start a frame later
+  settleAnimations()
+  requestAnimationFrame(() => requestAnimationFrame(settleAnimations))
+  setTimeout(settleAnimations, 300)
+}, { immediate: true, flush: 'post' })
+
+// When the rows do not fill the panel, add rows until it can scroll, so there is always a
+// way further ahead.
+watch([() => cells.value.length, width, height], async () => {
+  await nextTick()
+  const el = list.value
+  // Only once the panel has a real size: while it measures 0 every check would add a row.
+  if (el && layout.value.w > 0 && el.clientHeight > layout.value.h && el.scrollHeight <= el.clientHeight + 1 && shownAfterNext.value < MAX_AHEAD && upcoming.value.length >= shownAfterNext.value)
+    extraRows.value++
+}, { flush: 'post' })
 
 // A new position starts again at the top.
 watch(() => props.after, async () => {
@@ -174,6 +209,26 @@ function caption(cell: Cell) {
 .upcoming-list {
   /* keep the width the same whether or not the scrollbar shows, so the layout does not jump */
   scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(128, 128, 128, 0.5) transparent;
+}
+
+/* A visible scrollbar on the right, also where the system hides scrollbars until scrolling */
+.upcoming-list::-webkit-scrollbar {
+  width: 8px;
+}
+
+.upcoming-list::-webkit-scrollbar-thumb {
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.45);
+}
+
+.upcoming-list::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.7);
+}
+
+.upcoming-list::-webkit-scrollbar-track {
+  background: transparent;
 }
 
 .upcoming-cell .preview :deep(.slidev-slide-container) {
