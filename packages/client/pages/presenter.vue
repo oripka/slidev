@@ -278,7 +278,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="bg-main h-full slidev-presenter grid grid-rows-[max-content_1fr] of-hidden">
+  <div class="bg-main h-full slidev-presenter grid grid-cols-[minmax(0,1fr)] grid-rows-[max-content_1fr] of-hidden">
     <div>
       <CurrentProgressBar />
       <TimerBar />
