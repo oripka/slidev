@@ -62,6 +62,10 @@ export const activeDragElement = shallowRef<DragElementState | null>(null)
 
 export const presenterNotesFontSize = useLocalStorage('slidev-presenter-font-size', 1, { listenToStorageChanges: false })
 export const presenterLayout = useLocalStorage('slidev-presenter-layout', 1, { listenToStorageChanges: false })
+// Presenter: show the upcoming slides instead of the speaker notes, and whether that list
+// also shows slides outside the presented sequence (skipped, hidden solutions)
+export const presenterShowUpcoming = useLocalStorage('slidev-presenter-show-upcoming', false, { listenToStorageChanges: false })
+export const presenterUpcomingIncludesHidden = useLocalStorage('slidev-presenter-upcoming-hidden', false, { listenToStorageChanges: false })
 
 export const viewerCssFilterDefaults = {
   invert: false,

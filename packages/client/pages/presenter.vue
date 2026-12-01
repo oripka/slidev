@@ -19,6 +19,7 @@ import ModuleOverview from '../internals/ModuleOverview.vue'
 import NavControls from '../internals/NavControls.vue'
 import NoteEditable from '../internals/NoteEditable.vue'
 import NoteStatic from '../internals/NoteStatic.vue'
+import PresenterUpcoming from '../internals/PresenterUpcoming.vue'
 import QuickOverview from '../internals/QuickOverview.vue'
 import ScreenCaptureMirror from '../internals/ScreenCaptureMirror.vue'
 import SegmentControl from '../internals/SegmentControl.vue'
@@ -31,7 +32,7 @@ import { onContextMenu } from '../logic/contextMenu'
 import { findSlidePlace, getSlideModules } from '../logic/modules'
 import { registerShortcuts } from '../logic/shortcuts'
 import { isSlideOutOfSequence } from '../logic/slide-status'
-import { decreasePresenterFontSize, increasePresenterFontSize, presenterLayout, presenterNotesFontSize, showEditor, showPresenterCursor } from '../state'
+import { decreasePresenterFontSize, increasePresenterFontSize, presenterLayout, presenterNotesFontSize, presenterShowUpcoming, showEditor, showPresenterCursor } from '../state'
 import { sharedState } from '../state/shared'
 
 const inFocus = useWindowFocus()
@@ -401,6 +402,12 @@ onMounted(() => {
 
         <SideEditor v-if="SideEditor && showEditor" class="h-full" />
 
+        <PresenterUpcoming
+          v-else-if="presenterShowUpcoming"
+          :after="nextFrame ? nextFrame[0].no : currentSlideNo"
+          :in-focus="inFocus"
+        />
+
         <div v-else class="h-full grid grid-rows-[1fr_min-content]">
           <NoteEditable
             v-if="__DEV__"
@@ -433,6 +440,9 @@ onMounted(() => {
               @click="notesEditing = !notesEditing"
             >
               <div class="i-carbon:edit" />
+            </IconButton>
+            <IconButton title="Show upcoming slides instead of notes" @click="presenterShowUpcoming = true">
+              <div class="i-carbon:carousel-horizontal" />
             </IconButton>
           </div>
         </div>
