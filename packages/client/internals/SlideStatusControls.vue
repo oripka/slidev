@@ -16,8 +16,8 @@ const { canUpdate, options, set } = useSlideStatusMenu(route)
 <template>
   <template v-if="canUpdate && route">
     <div class="h-1px opacity-5 bg-current w-full my2" />
-    <div class="text-xs op50 px1">
-      Current Slide
+    <div class="text-xs uppercase tracking-wider op50 pt1 pb0.5">
+      Current slide
     </div>
     <FormItem v-for="option of options" :key="option.flag" :title="option.label">
       <FormCheckbox

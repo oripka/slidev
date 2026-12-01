@@ -22,7 +22,7 @@ function reset() {
   <component :is="div ? 'div' : 'label'" flex="~ row gap-2 items-center" select-none>
     <div w-30 h-8 flex="~ gap-1 items-center">
       <div
-        v-if="nested" i-ri-corner-down-right-line op40
+        v-if="nested" class="i-carbon:arrow-down-right" op40
         :style="typeof nested === 'number' ? { marginLeft: `${nested * 0.5 + 0.5}rem` } : { marginLeft: '0.25rem' }"
       />
       <div v-if="!description" op75 relative @dblclick="reset">
