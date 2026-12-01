@@ -22,6 +22,7 @@ import { regexSlideFacadeId, regexSlideReqPath, regexSlideSourceId } from './com
 const RE_WORD_CHARS_ONLY = /^[\w-]+$/
 const RE_INSERT_SLIDE_REQ_PATH = /^\/__slidev\/slides\/(\d+)\/insert-after(?:\?.*)?$/
 const RE_DELETE_SLIDE_REQ_PATH = /^\/__slidev\/slides\/(\d+)\/delete(?:\?.*)?$/
+const RE_MOVE_SLIDE_REQ_PATH = /^\/__slidev\/slides\/(\d+)\/move(?:\?.*)?$/
 const RE_DATA_URL_IMAGE = /^data:(image\/(?:png|jpe?g|gif|webp|avif|svg\+xml));base64,([\s\S]+)$/
 const RE_LINE_BREAK = /\r?\n/
 const RE_TRAILING_SPACE = /\s+$/
@@ -253,6 +254,68 @@ export function createSlidesLoader(
             res.setHeader('Content-Type', 'application/json')
             res.write(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
             return res.end()
+          }
+        }
+
+        // Move a slide before or after another one (the overview's drag and drop). The slide's whole
+        // source block (frontmatter, content, notes) leaves its file and goes in next to the target,
+        // also into another `src:` file. Only the files it leaves and enters are written; the parser
+        // writes every other slide back from its own raw text.
+        const moveMatch = req.url?.match(RE_MOVE_SLIDE_REQ_PATH)
+        if (moveMatch && req.method === 'POST') {
+          const sendJson = (status: number, body: unknown) => {
+            res.statusCode = status
+            res.setHeader('Content-Type', 'application/json')
+            res.write(JSON.stringify(body))
+            return res.end()
+          }
+          try {
+            const body: { to?: number, place?: 'before' | 'after' } = await getBodyJson(req)
+            const fromNo = Number.parseInt(moveMatch[1])
+            const toNo = Number(body.to)
+            const place = body.place === 'after' ? 'after' : 'before'
+            const moving = data.slides[fromNo - 1]?.source
+            const target = data.slides[toNo - 1]?.source
+            if (!moving || !target)
+              return sendJson(404, { error: 'Slide not found' })
+            if (moving === target)
+              return sendJson(200, { no: fromNo, unchanged: true })
+            const entry = options.entry
+            if (moving.filepath === entry && moving.index === 0)
+              return sendJson(400, { error: 'The first slide holds the deck settings and cannot be moved' })
+            if (target.filepath === entry && target.index === 0 && place === 'before')
+              return sendJson(400, { error: 'Nothing can go before the first slide' })
+
+            const fromFile = data.markdownFiles[moving.filepath]
+            const toFile = data.markdownFiles[target.filepath]
+            if (!fromFile || !toFile)
+              return sendJson(404, { error: 'Slide file not found' })
+            if (fromFile !== toFile && fromFile.slides.length === 1)
+              return sendJson(400, { error: `${path.basename(moving.filepath)} would be left empty` })
+
+            const fromIdx = fromFile.slides.indexOf(moving)
+            if (fromIdx < 0)
+              return sendJson(409, { error: 'Slide list is out of date, reload and try again' })
+            fromFile.slides.splice(fromIdx, 1)
+            const targetIdx = toFile.slides.indexOf(target)
+            if (targetIdx < 0) {
+              fromFile.slides.splice(fromIdx, 0, moving)
+              return sendJson(409, { error: 'Slide list is out of date, reload and try again' })
+            }
+            toFile.slides.splice(targetIdx + (place === 'after' ? 1 : 0), 0, moving)
+            moving.filepath = toFile.filepath
+
+            await parser.save(toFile)
+            if (fromFile !== toFile)
+              await parser.save(fromFile)
+
+            const newNo = place === 'after'
+              ? (fromNo < toNo ? toNo : toNo + 1)
+              : (fromNo < toNo ? toNo - 1 : toNo)
+            return sendJson(200, { no: newNo })
+          }
+          catch (error) {
+            return sendJson(400, { error: error instanceof Error ? error.message : String(error) })
           }
         }
 

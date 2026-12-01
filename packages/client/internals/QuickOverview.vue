@@ -55,6 +55,57 @@ function go(page: number) {
   close()
 }
 
+// Reorder by drag and drop (dev server only): drop a card on the left or right half of another
+// one to move it before or after; the server moves the slide's source block between files.
+const canReorder = __DEV__
+const drag = ref<{ from: number, over: number | null, place: 'before' | 'after' } | null>(null)
+const moveMessage = ref('')
+let moveMessageTimer: ReturnType<typeof setTimeout> | undefined
+function showMoveMessage(text: string) {
+  moveMessage.value = text
+  clearTimeout(moveMessageTimer)
+  moveMessageTimer = setTimeout(() => moveMessage.value = '', 4000)
+}
+function onDragStart(e: DragEvent, no: number) {
+  if (!canReorder)
+    return
+  drag.value = { from: no, over: null, place: 'before' }
+  e.dataTransfer?.setData('text/plain', String(no))
+  if (e.dataTransfer)
+    e.dataTransfer.effectAllowed = 'move'
+}
+function onDragOver(e: DragEvent, no: number) {
+  if (!drag.value)
+    return
+  e.preventDefault()
+  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+  drag.value.over = no
+  drag.value.place = e.clientX - rect.left < rect.width / 2 ? 'before' : 'after'
+  if (e.dataTransfer)
+    e.dataTransfer.dropEffect = 'move'
+}
+async function onDrop(no: number) {
+  const d = drag.value
+  drag.value = null
+  if (!d || d.from === no)
+    return
+  try {
+    const response = await fetch(`/__slidev/slides/${d.from}/move`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: no, place: d.place }),
+    })
+    const result = await response.json().catch(() => ({}))
+    if (!response.ok)
+      showMoveMessage(result.error || `Could not move slide ${d.from}`)
+    else if (!result.unchanged)
+      showMoveMessage(`Moved slide ${d.from} ${d.place} slide ${no}`)
+  }
+  catch (error) {
+    showMoveMessage(error instanceof Error ? error.message : String(error))
+  }
+}
+
 function focus(page: number) {
   if (page === currentOverviewPage.value)
     return true
@@ -254,6 +305,13 @@ watch(currentOverviewPage, async () => {
       @click="close"
       @scroll.passive="onScroll"
     >
+      <div
+        v-if="moveMessage"
+        class="fixed top-4 left-1/2 -translate-x-1/2 z-20 px-3 py-1.5 rounded bg-main border border-main shadow text-sm"
+        @click.stop
+      >
+        {{ moveMessage }}
+      </div>
       <div class="relative w-full" :style="{ height: `${totalHeight}px` }">
         <div
           class="grid gap-y-4 gap-x-8 w-full absolute left-0"
@@ -277,11 +335,21 @@ watch(currentOverviewPage, async () => {
               </template>{{ sectionStarts.get(route.no)!.part }}
             </div>
             <div
+              v-if="drag && drag.over === route.no && drag.from !== route.no"
+              class="absolute top-0 bottom-0 w-1 rounded bg-primary z-10 pointer-events-none"
+              :style="{ left: drag.place === 'before' ? '-6px' : `${cardWidth + 4}px` }"
+            />
+            <div
               class="slidev-quick-overview-card block border rounded overflow-hidden bg-main hover:border-primary transition"
               :style="{ width: `${cardWidth + 2}px`, height: `${cardHeight}px` }"
               :class="focus(idx + 1) ? 'border-primary ring-2 ring-primary ring-op35 shadow-lg' : 'border-main'"
+              :draggable="canReorder"
               @click="go(route.no)"
               @contextmenu="openSlideStatusMenu($event, route)"
+              @dragstart="onDragStart($event, route.no)"
+              @dragover="onDragOver($event, route.no)"
+              @drop.prevent="onDrop(route.no)"
+              @dragend="drag = null"
             >
               <div
                 v-if="isSlideSkipped(route) || isSlidePrintHidden(route) || isSlideSolution(route) || isSlideNew(route) || isSlideEdited(route)"
