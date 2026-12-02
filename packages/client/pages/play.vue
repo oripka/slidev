@@ -12,10 +12,13 @@ import PresenterMouse from '../internals/PresenterMouse.vue'
 import SlideContainer from '../internals/SlideContainer.vue'
 import SlidesShow from '../internals/SlidesShow.vue'
 import { onContextMenu } from '../logic/contextMenu'
+import { useReviewLog } from '../logic/review'
 import { registerShortcuts } from '../logic/shortcuts'
 import { editorHeight, editorWidth, isEditorVertical, isScreenVertical, showEditor, viewerCssFilter, viewerCssFilterDefaults } from '../state'
 
-const { next, prev, isPrintMode, isPlaying, isEmbedded, isCurrentSlideHidden, hiddenSlidesAhead, toggleHiddenSlides } = useNav()
+const { next, prev, isPrintMode, isPlaying, isEmbedded, isCurrentSlideHidden, hiddenSlidesAhead, toggleHiddenSlides, currentSlideRoute } = useNav()
+// Notes the slides shown today, for the review of the next course day
+useReviewLog(currentSlideRoute, computed(() => isPlaying.value && !isPrintMode.value && !isEmbedded.value))
 const hiddenSlidesHint = computed(() => {
   const count = hiddenSlidesAhead.value.length
   if (isCurrentSlideHidden.value)

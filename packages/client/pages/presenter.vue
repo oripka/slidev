@@ -21,6 +21,7 @@ import NoteEditable from '../internals/NoteEditable.vue'
 import NoteStatic from '../internals/NoteStatic.vue'
 import PresenterUpcoming from '../internals/PresenterUpcoming.vue'
 import QuickOverview from '../internals/QuickOverview.vue'
+import ReviewBar from '../internals/ReviewBar.vue'
 import ScreenCaptureMirror from '../internals/ScreenCaptureMirror.vue'
 import SegmentControl from '../internals/SegmentControl.vue'
 import SlideContainer from '../internals/SlideContainer.vue'
@@ -30,6 +31,7 @@ import TimerBar from '../internals/TimerBar.vue'
 import TimerInlined from '../internals/TimerInlined.vue'
 import { onContextMenu } from '../logic/contextMenu'
 import { findSlidePlace, getSlideModules } from '../logic/modules'
+import { useReviewLog } from '../logic/review'
 import { registerShortcuts } from '../logic/shortcuts'
 import { getUpcomingSlides, isSlideOutOfSequence } from '../logic/slide-status'
 import { decreasePresenterFontSize, increasePresenterFontSize, isInputting, isOnFocus, presenterLayout, presenterNotesFontSize, presenterShowUpcoming, presenterUpcomingIncludesHidden, shortcutsEnabled, shortcutsLocked, showEditor, showPresenterCursor } from '../state'
@@ -58,6 +60,9 @@ const {
   go,
 } = useNav()
 const { isDrawing } = useDrawings()
+
+// Notes the slides shown today, for the review of the next course day
+useReviewLog(currentSlideRoute, ref(true))
 
 // Module and part of the current slide, shown beside "Current"
 const slideModules = computed(() => getSlideModules(slides.value))
@@ -309,6 +314,7 @@ onMounted(() => {
     <div>
       <CurrentProgressBar />
       <TimerBar />
+      <ReviewBar />
     </div>
     <div
       ref="gridContainer"

@@ -11,6 +11,7 @@ import { CLICKS_MAX } from '../constants'
 import { configs } from '../env'
 import { prepDeliveryLevel } from '../logic/prep-session'
 import { useRouteQuery } from '../logic/route'
+import { getReviewStep } from '../logic/review'
 import { getHiddenSlidesAfter, getNavigableSlides, getNextNavigableSlide, getNextSlideInWalk, getPrevNavigableSlide, getPrevSlideInWalk, getPrintableSlideRange, isSlideOutOfSequence } from '../logic/slide-status'
 import { getSlide, getSlidePath } from '../logic/slides'
 import { getCurrentTransition } from '../logic/transition'
@@ -120,8 +121,11 @@ export function useNavBase(
   const clicksStart = computed(() => clicksContext.value.clicksStart)
   const clicksTotal = computed(() => clicksContext.value.total)
   const navigableSlides = computed(() => getNavigableSlides(slides.value))
-  const nextRoute = computed(() => getNextSlideInWalk(slides.value, currentSlideNo.value) ?? currentSlideRoute.value)
-  const prevRoute = computed(() => getPrevSlideInWalk(slides.value, currentSlideNo.value) ?? currentSlideRoute.value)
+  // Inside a running review a step leads from question to question (`logic/review.ts`)
+  const stepNext = (no: number) => getReviewStep(no, 1) ?? getNextSlideInWalk(slides.value, no)
+  const stepPrev = (no: number) => getReviewStep(no, -1) ?? getPrevSlideInWalk(slides.value, no)
+  const nextRoute = computed(() => stepNext(currentSlideNo.value) ?? currentSlideRoute.value)
+  const prevRoute = computed(() => stepPrev(currentSlideNo.value) ?? currentSlideRoute.value)
   const isCurrentSlideHidden = computed(() => isSlideOutOfSequence(currentSlideRoute.value))
   const hiddenSlidesAhead = computed(() => getHiddenSlidesAfter(slides.value, currentSlideNo.value))
   const hasNext = computed(() => nextRoute.value !== currentSlideRoute.value || clicks.value < clicksTotal.value)
@@ -170,7 +174,7 @@ export function useNavBase(
 
   async function nextSlide(lastClicks = false) {
     clicksDirection.value = 1
-    const target = getNextSlideInWalk(slides.value, currentSlideNo.value)
+    const target = stepNext(currentSlideNo.value)
     if (target) {
       await go(
         target.no,
@@ -181,7 +185,7 @@ export function useNavBase(
 
   async function prevSlide(lastClicks = false) {
     clicksDirection.value = -1
-    const target = getPrevSlideInWalk(slides.value, currentSlideNo.value)
+    const target = stepPrev(currentSlideNo.value)
     if (target) {
       await go(
         target.no,

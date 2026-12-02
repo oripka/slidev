@@ -6,6 +6,7 @@ import { useNav } from '../composables/useNav'
 import { configs } from '../env'
 import { isColorSchemaConfigured, isDark, toggleDark } from '../logic/dark'
 import { prepDeliveryLevel } from '../logic/prep-session'
+import { endReview, getReviewRunIndex, reviewAvailable, reviewDayLabel, reviewOpen, reviewRunLength, reviewRunning, reviewSuggested, startReview } from '../logic/review'
 import { activeElement, fullscreen, hasViewerCssFilter, presenterLayout, showEditor, showInfoDialog, showPresenterCursor, toggleModuleOverview, toggleOverview, togglePresenterLayout } from '../state'
 import { downloadPDF } from '../utils'
 import HiddenSlidesChip from './HiddenSlidesChip.vue'
@@ -24,6 +25,7 @@ const props = defineProps({
 
 const {
   currentSlideNo,
+  go,
   hasNext,
   hasPrev,
   isEmbedded,
@@ -52,6 +54,14 @@ function onMouseLeave() {
 const barStyle = computed(() => props.persist
   ? 'text-$slidev-controls-foreground bg-transparent'
   : 'rounded-md bg-main shadow-xl border border-main')
+
+// Review of the previous course day (`logic/review.ts`): start it, or leave it, from the play view too
+const reviewIndex = computed(() => getReviewRunIndex(currentSlideNo.value))
+function toggleReview() {
+  const target = reviewRunning.value && reviewIndex.value >= 0 ? endReview() : startReview(currentSlideNo.value)
+  if (target)
+    go(target.no)
+}
 </script>
 
 <template>
@@ -132,6 +142,16 @@ const barStyle = computed(() => props.persist
         >
           <div class="i-carbon:education" />
           <div v-if="prepDeliveryLevel !== 'full'" w-2 h-2 bg-primary rounded-full absolute top-0.5 right-0.5 />
+        </IconButton>
+        <IconButton
+          v-if="!isPresenter && !isEmbedded && (reviewAvailable || reviewIndex >= 0)"
+          class="aspect-ratio-initial flex items-center gap-1 px1"
+          :class="reviewSuggested || reviewIndex >= 0 ? 'text-primary' : ''"
+          :title="reviewIndex >= 0 ? `Review ${reviewIndex + 1}/${reviewRunLength} · end and go back` : reviewOpen.length ? `Start the review of ${reviewDayLabel} (${reviewOpen.length} questions)` : 'Review: all questions again'"
+          @click="toggleReview"
+        >
+          <div class="i-carbon:help" />
+          <span class="text-xs font-mono">{{ reviewIndex >= 0 ? `${reviewIndex + 1}/${reviewRunLength}` : (reviewOpen.length || '') }}</span>
         </IconButton>
 
         <IconButton

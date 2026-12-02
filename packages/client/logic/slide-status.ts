@@ -34,6 +34,16 @@ export function isSlideSolution(route: SlideRoute | undefined) {
   return Boolean(getSlideFrontmatter(route).solution)
 }
 
+/**
+ * `review: easy | medium | hard` (or `true`) marks a question that checks the slide before it
+ * (or the slide named by `after: "title"`). It is outside the presented sequence and the PDFs;
+ * the review run of the next course day collects the questions whose slide was shown
+ * (`logic/review.ts`).
+ */
+export function isSlideReview(route: SlideRoute | undefined) {
+  return Boolean(getSlideFrontmatter(route).review)
+}
+
 /** A solution that sequential navigation passes over (`solution: true`, not `solution: debrief`). */
 export function isSlideSolutionHidden(route: SlideRoute | undefined) {
   const solution = getSlideFrontmatter(route).solution
@@ -52,7 +62,7 @@ export function isSolutionExport() {
  * lives in the browser and never reaches the PDFs (`isSlidePrintable` does not ask here).
  */
 export function isSlideOutOfSequence(route: SlideRoute | undefined) {
-  return isSlideSkipped(route) || isSlideSolutionHidden(route) || isSlideSessionSkipped(route?.no)
+  return isSlideSkipped(route) || isSlideSolutionHidden(route) || isSlideReview(route) || isSlideSessionSkipped(route?.no)
 }
 
 export function isSlidePrintHidden(route: SlideRoute | undefined) {
@@ -66,6 +76,9 @@ export function isSlidePrintable(route: SlideRoute | undefined) {
   // A solution slide follows the export edition, whether or not it is also skipped.
   if (isSlideSolution(route))
     return isSolutionExport()
+  // A review question is asked in the room; `print: true` puts it into the PDFs as well.
+  if (isSlideReview(route))
+    return getSlideFrontmatter(route).print === true
   // A skipped slide is left out; `print: true` keeps it as reference material in the PDFs.
   return !isSlideSkipped(route) || getSlideFrontmatter(route).print === true
 }
@@ -140,9 +153,11 @@ export function getHiddenSlidesAfter(routes: SlideRoute[], currentNo: number) {
 /** "1 solution · 2 skipped" for a list of slides outside the presented sequence. */
 export function describeHiddenSlides(routes: SlideRoute[]) {
   const solutions = routes.filter(isSlideSolutionHidden).length
-  const skipped = routes.length - solutions
+  const reviews = routes.filter(route => isSlideReview(route) && !isSlideSolutionHidden(route)).length
+  const skipped = routes.length - solutions - reviews
   return [
     solutions && `${solutions} ${solutions === 1 ? 'solution' : 'solutions'}`,
+    reviews && `${reviews} review`,
     skipped && `${skipped} skipped`,
   ].filter(Boolean).join(' · ')
 }
