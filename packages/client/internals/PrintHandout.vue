@@ -285,7 +285,7 @@ onMounted(() => {
     </div>
     <div class="slidev-handout-footer-area">
       <div class="slidev-handout-footer-bleed">
-        <HandoutBottom :page-number="pageBase" :page-offset="pageOffset" />
+        <HandoutBottom :route="route" :page-number="pageBase" :page-offset="pageOffset" />
       </div>
     </div>
   </div>
@@ -333,7 +333,7 @@ onMounted(() => {
       </div>
       <div class="slidev-handout-footer-area">
         <div class="slidev-handout-footer-bleed">
-          <HandoutBottom :page-number="pageBase + pageIndex" :page-offset="pageOffset" />
+          <HandoutBottom :route="route" :page-number="pageBase + pageIndex" :page-offset="pageOffset" />
         </div>
       </div>
     </div>
@@ -358,7 +358,7 @@ onMounted(() => {
       <div class="slidev-handout-views-spacer" />
       <div class="slidev-handout-footer-area">
         <div class="slidev-handout-footer-bleed">
-          <HandoutBottom :page-number="viewPageBase + viewIndex" :page-offset="pageOffset" />
+          <HandoutBottom :route="route" :page-number="viewPageBase + viewIndex" :page-offset="pageOffset" />
         </div>
       </div>
     </div>
@@ -372,7 +372,7 @@ onMounted(() => {
       </div>
       <div class="slidev-handout-footer-area">
         <div class="slidev-handout-footer-bleed">
-          <HandoutBottom :page-number="pageBase" :page-offset="pageOffset" />
+          <HandoutBottom :route="route" :page-number="pageBase" :page-offset="pageOffset" />
         </div>
       </div>
     </div>
@@ -385,7 +385,7 @@ onMounted(() => {
       </div>
       <div class="slidev-handout-footer-area">
         <div class="slidev-handout-footer-bleed">
-          <HandoutBottom :page-number="pageBase + 1" :page-offset="pageOffset" />
+          <HandoutBottom :route="route" :page-number="pageBase + 1" :page-offset="pageOffset" />
         </div>
       </div>
     </div>
