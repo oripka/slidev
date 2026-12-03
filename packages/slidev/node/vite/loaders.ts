@@ -1,4 +1,4 @@
-import type { ResolvedSlidevOptions, SlideInfo, SlidePatch, SlidevData, SlidevServerOptions } from '@slidev/types'
+import type { ResolvedSlidevOptions, SlideInfo, SlidePatch, SlidevData, SlidevServerOptions, SourceSlideInfo } from '@slidev/types'
 import type { Rollup } from 'vite'
 import type { ModuleNode, Plugin, ViteDevServer } from 'vite'
 import { Buffer } from 'node:buffer'
@@ -290,8 +290,20 @@ export function createSlidesLoader(
             const toFile = data.markdownFiles[target.filepath]
             if (!fromFile || !toFile)
               return sendJson(404, { error: 'Slide file not found' })
-            if (fromFile !== toFile && fromFile.slides.length === 1)
-              return sendJson(400, { error: `${path.basename(moving.filepath)} would be left empty` })
+            // Moving the last slide out of a `src:` file empties it: the `src:` include that
+            // pulls the file in goes as well, and the empty file is removed (git keeps it).
+            let emptiedInclude: SourceSlideInfo | undefined
+            if (fromFile !== toFile && fromFile.slides.length === 1) {
+              const chain = data.slides[fromNo - 1]?.importChain ?? []
+              emptiedInclude = chain[chain.length - 1]
+              const src = String(emptiedInclude?.frontmatter.src ?? '')
+              const importerFile = emptiedInclude && data.markdownFiles[emptiedInclude.filepath]
+              const otherImports = Object.values(data.markdownFiles).some(md => md.slides.some(s =>
+                s !== emptiedInclude && s.frontmatter.src
+                && path.resolve(path.dirname(s.filepath), String(s.frontmatter.src).split('#')[0]) === path.resolve(moving.filepath)))
+              if (!emptiedInclude || !importerFile || src.includes('#') || otherImports || emptiedInclude.content.trim() || emptiedInclude.note?.trim())
+                return sendJson(400, { error: `${path.basename(moving.filepath)} would be left empty` })
+            }
 
             const fromIdx = fromFile.slides.indexOf(moving)
             if (fromIdx < 0)
@@ -305,9 +317,19 @@ export function createSlidesLoader(
             toFile.slides.splice(targetIdx + (place === 'after' ? 1 : 0), 0, moving)
             moving.filepath = toFile.filepath
 
-            await parser.save(toFile)
-            if (fromFile !== toFile)
-              await parser.save(fromFile)
+            if (emptiedInclude) {
+              const importerFile = data.markdownFiles[emptiedInclude.filepath]
+              importerFile.slides.splice(importerFile.slides.indexOf(emptiedInclude), 1)
+              await parser.save(toFile)
+              if (importerFile !== toFile)
+                await parser.save(importerFile)
+              await fs.unlink(fromFile.filepath)
+            }
+            else {
+              await parser.save(toFile)
+              if (fromFile !== toFile)
+                await parser.save(fromFile)
+            }
 
             const newNo = place === 'after'
               ? (fromNo < toNo ? toNo : toNo + 1)
