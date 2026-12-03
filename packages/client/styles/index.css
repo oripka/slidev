@@ -160,6 +160,13 @@ html {
 .slidev-handout-slide-scale-wrap {
   transform-origin: top center;
   margin: 0 auto;
+  /* Size containment makes the slide one unbreakable box for printing. Without it Chrome lays out
+     absolutely positioned descendants that sit outside their container (an element at left: 100%
+     or top: 100%) in unscaled slide coordinates, finds them beyond the page width and shrinks
+     every page of the PDF to fit. The box has a fixed width and height; `flex: none` keeps that width,
+     because a size-contained flex item has no minimum content width and would shrink to its row. */
+  contain: size;
+  flex: none;
 }
 
 .slidev-handout-slide-scale-wrap .print-slide-container {
