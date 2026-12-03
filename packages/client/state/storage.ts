@@ -5,7 +5,15 @@ import { slideAspect } from '../env'
 
 export const showInfoDialog = ref(false)
 export const showGotoDialog = ref(false)
-export const showOverview = ref(false)
+// Open on start when the overview reloaded the page after a drag-and-drop move (QuickOverview.vue)
+export const showOverview = ref(isClient && (() => {
+  try {
+    return !!sessionStorage.getItem('slidev-overview-after-move')
+  }
+  catch {
+    return false
+  }
+})())
 export const showModuleOverview = ref(false)
 
 /**

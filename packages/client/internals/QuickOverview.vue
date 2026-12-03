@@ -58,6 +58,7 @@ function go(page: number) {
 // Reorder by drag and drop (dev server only): drop a card on the left or right half of another
 // one to move it before or after; the server moves the slide's source block between files.
 const canReorder = __DEV__
+const REOPEN_KEY = 'slidev-overview-after-move'
 const drag = ref<{ from: number, over: number | null, place: 'before' | 'after' } | null>(null)
 const moveMessage = ref('')
 let moveMessageTimer: ReturnType<typeof setTimeout> | undefined
@@ -98,8 +99,18 @@ async function onDrop(no: number) {
     const result = await response.json().catch(() => ({}))
     if (!response.ok)
       showMoveMessage(result.error || `Could not move slide ${d.from}`)
-    else if (!result.unchanged)
-      showMoveMessage(`Moved slide ${d.from} ${d.place} slide ${no}`)
+    else if (!result.unchanged) {
+      // Every slide between the two spots changes its number: load the page again and
+      // reopen the overview where it was
+      try {
+        sessionStorage.setItem(REOPEN_KEY, JSON.stringify({
+          scroll: overviewElement.value?.scrollTop ?? 0,
+          message: `Moved slide ${d.from} ${d.place} slide ${no}`,
+        }))
+      }
+      catch {}
+      location.reload()
+    }
   }
   catch (error) {
     showMoveMessage(error instanceof Error ? error.message : String(error))
@@ -273,6 +284,28 @@ watch(showOverview, async (show) => {
   measure()
   scrollToOverviewPage('auto')
 }, { immediate: true })
+
+// After a drag-and-drop move the page reloads: open the overview again at the same scroll spot
+if (canReorder) {
+  let pending: { scroll?: number, message?: string } | null = null
+  try {
+    pending = JSON.parse(sessionStorage.getItem(REOPEN_KEY) || 'null')
+    sessionStorage.removeItem(REOPEN_KEY)
+  }
+  catch {}
+  if (pending) {
+    const { scroll = 0, message } = pending
+    showOverview.value = true
+    setTimeout(() => {
+      if (overviewElement.value) {
+        overviewElement.value.scrollTop = scroll
+        scrollTop.value = scroll
+      }
+      if (message)
+        showMoveMessage(message)
+    }, 50)
+  }
+}
 
 watch([rowCount, rowHeight, () => windowSize.width.value], async () => {
   if (!showOverview.value)

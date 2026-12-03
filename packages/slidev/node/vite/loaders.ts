@@ -331,6 +331,17 @@ export function createSlidesLoader(
                 await parser.save(fromFile)
             }
 
+            // Load the deck again now, so the page the overview reloads into already has the new
+            // order; the watcher's own update then finds nothing left to send.
+            const newData = await serverOptions.loadData?.({})
+            if (newData) {
+              Object.assign(data, newData)
+              Object.assign(utils, createDataUtils(options))
+              sourceIds = resolveSourceIds(data)
+              updateServerWatcher()
+            }
+            server?.moduleGraph.invalidateAll()
+
             const newNo = place === 'after'
               ? (fromNo < toNo ? toNo : toNo + 1)
               : (fromNo < toNo ? toNo - 1 : toNo)
