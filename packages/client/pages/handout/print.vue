@@ -23,6 +23,41 @@ const { width: rootWidth } = useElementSize(root)
 const route = useRoute()
 const includeCover = computed(() => route.query.cover != null)
 const includeEnding = computed(() => route.query.ending != null)
+
+// Reading view (`?spread`, screen only): the handout pages lie side by side on a grey desk, two
+// in a row by default (`?spread=1` for one), scaled to the window. Printing and the PDF export
+// do not use it.
+const spread = computed(() => 'spread' in route.query)
+const spreadColumns = ref(route.query.spread === '1' ? 1 : 2)
+const spreadZoom = ref(1)
+let spreadPageWidth = 0
+function fitSpread() {
+  if (!spread.value)
+    return
+  // Measured once, before any zoom is applied
+  if (!spreadPageWidth)
+    spreadPageWidth = root.value?.querySelector<HTMLElement>('.slidev-handout-page')?.offsetWidth ?? 0
+  if (!spreadPageWidth)
+    return
+  const gap = 28
+  const available = document.documentElement.clientWidth - 8 - 2 * gap - (spreadColumns.value - 1) * gap
+  spreadZoom.value = Math.min(1.6, available / (spreadColumns.value * spreadPageWidth))
+}
+watch(spreadColumns, fitSpread)
+onMounted(() => {
+  if (!spread.value)
+    return
+  window.addEventListener('resize', fitSpread)
+  const timer = setInterval(() => {
+    fitSpread()
+    if (spreadPageWidth)
+      clearInterval(timer)
+  }, 200)
+  onBeforeUnmount(() => {
+    clearInterval(timer)
+    window.removeEventListener('resize', fitSpread)
+  })
+})
 const coverRoot = ref<HTMLElement | null>(null)
 const endingRoot = ref<HTMLElement | null>(null)
 const pageOffset = ref(0)
@@ -131,7 +166,19 @@ watch(includeEnding, async () => {
 </script>
 
 <template>
-  <div id="page-root" ref="root" :style="themeVars">
+  <div v-if="spread" class="slidev-handout-spread-bar">
+    <button type="button" :class="{ 'is-on': spreadColumns === 1 }" title="One page per row" @click="spreadColumns = 1">
+      1 page
+    </button>
+    <button type="button" :class="{ 'is-on': spreadColumns === 2 }" title="Two pages side by side" @click="spreadColumns = 2">
+      2 pages
+    </button>
+  </div>
+  <div
+    id="page-root" ref="root"
+    :class="{ 'slidev-handout-spread': spread }"
+    :style="[themeVars, spread ? { '--handout-spread-zoom': String(spreadZoom) } : {}]"
+  >
     <!-- Optional cover block(s) when ?cover is present -->
     <div v-if="includeCover" ref="coverRoot" class="slidev-handout-extra-root">
       <HandoutCover />
@@ -193,4 +240,49 @@ html.print body {
 }
 
 /* Cover/ending content may contain their own break-after-page blocks to form pages */
+
+/* Reading view: pages side by side on a desk. Screen only. */
+.slidev-handout-spread-bar { display: none; }
+@media screen {
+  html.print:has(.slidev-handout-spread),
+  html.print:has(.slidev-handout-spread) body {
+    background: #3f4651 !important;
+  }
+  html.print .slidev-handout-spread #print-container,
+  html.print .slidev-handout-spread #print-content {
+    background: transparent !important;
+  }
+  html.print .slidev-handout-spread #print-content {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 28px;
+    padding: 28px;
+    zoom: var(--handout-spread-zoom, 1);
+    background: transparent !important;
+  }
+  .slidev-handout-spread .slidev-handout-page {
+    flex: none;
+    background: #fff;
+    box-shadow: 0 2px 14px rgba(0, 0, 0, 0.45);
+  }
+  .slidev-handout-spread-bar {
+    position: fixed;
+    top: 10px;
+    right: 14px;
+    z-index: 50;
+    display: flex;
+    gap: 4px;
+  }
+  .slidev-handout-spread-bar button {
+    padding: 4px 10px;
+    font: 600 12px/1.3 system-ui, sans-serif;
+    color: #111;
+    background: #fff;
+    border: 1px solid #111;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .slidev-handout-spread-bar button.is-on { color: #fff; background: #111; }
+}
 </style>

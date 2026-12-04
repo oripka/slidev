@@ -48,12 +48,19 @@ const RE_DIVIDER_LAYOUT = /^(?:subchapter|subsection|section|ws-section)$/i
 
 /**
  * What names the part a slide opens or belongs to: `submodule` / `submodulename`
- * in the frontmatter (inherited from `src:` imports), or a divider slide
- * (`layout: subchapter`), which names the slides that follow it.
+ * in the frontmatter (inherited from `src:` imports), a divider slide
+ * (`layout: subchapter`), which names the slides that follow it, or `part: Name`
+ * on a content slide, which opens a part there without a divider.
  */
 function submoduleName(route: SlideRoute) {
   const fm = route.meta?.slide?.frontmatter ?? {}
   const name = fm.submodule ?? fm.submodulename
+  return typeof name === 'string' && name.trim() ? name.trim() : undefined
+}
+
+/** `part: Name` on a slide opens a part at that slide, without a divider slide */
+function partName(route: SlideRoute) {
+  const name = route.meta?.slide?.frontmatter?.part
   return typeof name === 'string' && name.trim() ? name.trim() : undefined
 }
 
@@ -73,14 +80,15 @@ export function getSubmodules(slides: SlideRoute[]): SlideSubmodule[] {
   for (const route of slides) {
     const named = submoduleName(route)
     // A divider inside an explicitly named part does not split it again
-    const divider = !named && isDividerSlide(route) && route.no !== slides[0].no
+    const part = named ? undefined : partName(route)
+    const divider = !named && (!!part || (isDividerSlide(route) && route.no !== slides[0].no))
     const next = named ? `n:${named}` : divider ? `d:${route.no}` : key?.startsWith('n:') ? undefined : key
     if (next !== key && next) {
-      explicit ||= !!named
+      explicit ||= !!named || !!part
       parts.push({
         index: parts.length,
-        name: named ?? fallbackName(route),
-        titleNo: !named && renderableTitle(route) ? route.no : undefined,
+        name: named ?? part ?? fallbackName(route),
+        titleNo: !named && !part && renderableTitle(route) ? route.no : undefined,
         start: route.no,
         end: route.no,
         slides: [],

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { ClicksContext, SlideRoute } from '@slidev/types'
-import { useEventListener } from '@vueuse/core'
+import { useEventListener, useElementSize } from '@vueuse/core'
 import { computed, nextTick, ref, shallowRef, watch, watchEffect } from 'vue'
 import { createFixedClicks } from '../composables/useClicks'
 import { useLiveSlidePreviews } from '../composables/useLiveSlidePreviews'
@@ -12,7 +12,7 @@ import { getSlideModules } from '../logic/modules'
 import { currentOverviewPage, overviewRowCount } from '../logic/overview'
 import { isScreenshotSupported } from '../logic/screenshot'
 import { formatSlideAge, isSlideEdited, isSlideNew, loadSlideAges, slideAges } from '../logic/slide-ages'
-import { isSlidePrintHidden, isSlideSkipped, isSlideSolution, useSlideStatusControls } from '../logic/slide-status'
+import { getSlideFrontmatter, isSlideOutOfSequence, isSlidePrintable, isSlidePrintHidden, isSlideSkipped, isSlideSolution, useSlideStatusControls } from '../logic/slide-status'
 import { describeSuggestion, getSlideSuggestion, hasOpenSuggestion, useSlideSuggestions } from '../logic/slide-suggest'
 import { snapshotManager } from '../logic/snapshot'
 import { breakpoints, showOverview, windowSize } from '../state'
@@ -38,11 +38,111 @@ const slideStatusControls = useSlideStatusControls()
 // and reject, and a filter that shows only the slides with an open suggestion.
 const suggestions = useSlideSuggestions()
 const openSuggestions = computed(() => hasOpened.value ? slides.value.filter(hasOpenSuggestion) : [])
-// The filter keeps the slides it started with: a decided card stays in place until the filter is
-// switched off, so the next card does not slide under the pointer.
+// Views: which slides the overview shows. A view keeps the slides it started with, so a card
+// that is decided or re-marked stays in place until the view is chosen again.
+type OverviewView = 'all' | 'course' | 'pdf' | 'skipped' | 'optional' | 'solution' | 'changed' | 'suggest'
+const VIEWS: { key: OverviewView, label: string, title: string, test: (route: SlideRoute) => boolean }[] = [
+  { key: 'all', label: 'All', title: 'Every slide of the deck', test: () => true },
+  { key: 'course', label: 'Course', title: 'The presented sequence: no skipped slides, no hidden solutions', test: route => !isSlideOutOfSequence(route) },
+  { key: 'pdf', label: 'PDF', title: 'What the participant PDFs contain', test: isSlidePrintable },
+  { key: 'skipped', label: 'Skipped', title: 'Slides marked skip', test: isSlideSkipped },
+  { key: 'optional', label: 'Optional', title: 'Slides marked optional (deep dive)', test: route => Boolean(getSlideFrontmatter(route).optional) },
+  { key: 'solution', label: 'Solutions', title: 'Solution and debrief slides', test: isSlideSolution },
+  { key: 'changed', label: 'Changed', title: 'Slides added or edited recently', test: route => isSlideNew(route) || isSlideEdited(route) },
+  { key: 'suggest', label: 'Suggestions', title: 'Slides with an open review suggestion', test: hasOpenSuggestion },
+]
+const view = ref<OverviewView>('all')
 const filterNos = shallowRef<Set<number> | null>(null)
-const onlySuggestions = computed(() => filterNos.value != null)
+const viewCounts = computed(() => {
+  const counts = {} as Record<OverviewView, number>
+  for (const v of VIEWS)
+    counts[v.key] = hasOpened.value ? slides.value.filter(v.test).length : 0
+  return counts
+})
 const shownSlides = computed(() => filterNos.value ? slides.value.filter(route => filterNos.value!.has(route.no)) : slides.value)
+function setView(key: OverviewView) {
+  const first = firstVisibleNo()
+  view.value = key
+  filterNos.value = key === 'all' ? null : new Set(slides.value.filter(VIEWS.find(v => v.key === key)!.test).map(route => route.no))
+  nextTick(() => scrollToNo(first, 'auto'))
+}
+// The slide in the top left corner of the view, and scrolling to the first shown slide from a number on
+function firstVisibleNo() {
+  const el = overviewElement.value
+  if (!el)
+    return 1
+  const row = Math.max(0, Math.floor((el.scrollTop - paddingTop + rowHeight.value / 2) / rowHeight.value))
+  return shownSlides.value[Math.min(shownSlides.value.length - 1, row * rowCount.value)]?.no ?? 1
+}
+function scrollToNo(no: number, behavior: ScrollBehavior = 'smooth') {
+  const list = shownSlides.value
+  let pos = list.findIndex(route => route.no >= no)
+  if (pos < 0)
+    pos = Math.max(0, list.length - 1)
+  const top = Math.max(0, paddingTop + Math.floor(pos / rowCount.value) * rowHeight.value - 80)
+  if (behavior !== 'smooth')
+    scrollTop.value = top
+  overviewElement.value?.scrollTo({ top, behavior })
+}
+
+// Structure panel: modules and their parts with the number of slides the view shows; a click
+// scrolls there. The entry that holds the top of the view is marked.
+const OUTLINE_KEY = 'slidev-overview-outline'
+const OUTLINE_WIDTH = 264
+const showOutline = ref(localStorage.getItem(OUTLINE_KEY) === '1')
+watch(showOutline, (on) => {
+  localStorage.setItem(OUTLINE_KEY, on ? '1' : '0')
+  nextTick(measure)
+})
+const outlineWidth = computed(() => showOutline.value && !sm.value ? OUTLINE_WIDTH : 0)
+const modules = computed(() => hasOpened.value ? getSlideModules(slides.value) : [])
+const outline = computed(() => {
+  if (!showOutline.value)
+    return []
+  const shown = shownSlides.value
+  const count = (start: number, end: number) => {
+    let n = 0
+    let first = 0
+    for (const route of shown) {
+      if (route.no < start || route.no > end)
+        continue
+      n++
+      first ||= route.no
+    }
+    return { n, first }
+  }
+  return modules.value.map((m) => {
+    const own = count(m.start, m.end)
+    return {
+      name: m.name || m.slides[0]?.meta?.slide?.title || `Slide ${m.start}`,
+      start: m.start,
+      end: m.end,
+      total: m.slides.length,
+      ...own,
+      parts: m.submodules.map(p => ({ name: p.name, start: p.start, end: p.end, ...count(p.start, p.end) })).filter(p => p.n),
+    }
+  }).filter(m => m.n)
+})
+const topNo = ref(1)
+// The handout of the module in view (slide and notes, two pages side by side) shows inside the
+// overview in place of the cards; the structure panel then picks the module or part to read
+const barElement = ref<HTMLElement | null>(null)
+const { height: barHeight } = useElementSize(barElement, undefined, { box: 'border-box' })
+const handoutRange = ref<{ start: number, end: number, name: string } | null>(null)
+function toggleHandout() {
+  const m = hereModule.value
+  handoutRange.value = handoutRange.value || !m ? null : { start: m.start, end: m.end, name: m.name }
+}
+function pickSection(s: { start: number, end: number, first: number, name: string }) {
+  if (handoutRange.value)
+    handoutRange.value = { start: s.start, end: s.end, name: s.name }
+  scrollToNo(s.first, handoutRange.value ? 'auto' : 'smooth')
+}
+const hereModule = computed(() => modules.value.find(m => topNo.value >= m.start && topNo.value <= m.end))
+function handoutHref(start: number, end: number) {
+  return `${pathPrefix}handout?range=${start}-${end}&spread`
+}
+
 // After a decision the next open suggestion comes into view
 async function decideSuggestion(route: SlideRoute, accept: boolean) {
   await (accept ? suggestions.accept(route) : suggestions.reject(route))
@@ -72,20 +172,28 @@ function jumpSuggestion(direction: 1 | -1) {
     : open.findLast(r => suggestionTop(r) < here - 4) ?? open[open.length - 1]
   el.scrollTo({ top: Math.max(0, suggestionTop(target) - 80), behavior: 'smooth' })
 }
-function toggleSuggestionFilter() {
-  filterNos.value = filterNos.value ? null : new Set(openSuggestions.value.map(route => route.no))
-  overviewElement.value?.scrollTo({ top: 0 })
-}
 
 // Where a module or one of its parts starts: a small label above that card
 const sectionStarts = computed(() => {
   const starts = new Map<number, { module: string, part?: string }>()
-  if (!hasOpened.value)
-    return starts
-  for (const m of getSlideModules(slides.value)) {
-    starts.set(m.start, { module: m.name })
-    for (const p of m.submodules)
-      starts.set(p.start, p.start === m.start ? { module: m.name, part: p.name } : { module: '', part: p.name })
+  const mods = modules.value
+  let mi = 0
+  let lastModule = -1
+  let lastPart: string | undefined
+  // The first shown slide of a module or part carries the label, also when a view hides its opener
+  for (const route of shownSlides.value) {
+    while (mi < mods.length && route.no > mods[mi].end)
+      mi++
+    const m = mods[mi]
+    if (!m)
+      break
+    const part = m.submodules.find(p => route.no >= p.start && route.no <= p.end)?.name
+    if (mi !== lastModule)
+      starts.set(route.no, { module: m.name, part })
+    else if (part && part !== lastPart)
+      starts.set(route.no, { module: '', part })
+    lastModule = mi
+    lastPart = part
   }
   return starts
 })
@@ -191,7 +299,7 @@ const scrollTop = ref(0)
 
 const rowCount = computed(() => {
   const width = clientWidth.value || windowSize.width.value
-  return Math.max(1, Math.floor((width - padding + gap) / (cardWidth.value + gap)))
+  return Math.max(1, Math.floor((width - padding - outlineWidth.value + gap) / (cardWidth.value + gap)))
 })
 const cardHeight = computed(() => cardWidth.value / slideAspect.value + 2)
 const rowHeight = computed(() => cardHeight.value + rowGap)
@@ -219,6 +327,14 @@ const windowSlides = computed(() => {
   return items
 })
 
+watch([scrollTop, shownSlides, rowCount], () => topNo.value = firstVisibleNo(), { flush: 'post' })
+// The structure panel follows the grid: the entry in view stays visible
+const outlineElement = ref<HTMLElement | null>(null)
+watch([topNo, showOutline], () => nextTick(() => {
+  const here = outlineElement.value?.querySelectorAll<HTMLElement>('.is-here')
+  here?.[here.length - 1]?.scrollIntoView({ block: 'nearest' })
+}), { flush: 'post' })
+
 function onScroll() {
   scrollTop.value = overviewElement.value?.scrollTop ?? 0
 }
@@ -230,7 +346,7 @@ function measure() {
 }
 
 function pageScrollTop(page: number) {
-  const pos = onlySuggestions.value ? Math.max(0, shownSlides.value.findIndex(route => route.no >= page)) : Math.max(0, page - 1)
+  const pos = filterNos.value ? Math.max(0, shownSlides.value.findIndex(route => route.no >= page)) : Math.max(0, page - 1)
   const row = Math.floor(pos / rowCount.value)
   const viewport = overviewElement.value?.clientHeight || windowSize.height.value
   const max = Math.max(0, totalHeight.value + paddingTop * 2 - viewport)
@@ -381,6 +497,7 @@ watch(currentOverviewPage, async () => {
       v-show="showOverview"
       ref="overviewElement"
       class="slidev-quick-overview fixed left-0 right-0 top-0 h-[calc(var(--vh,1vh)*100)] z-modal bg-main p-16 py-20 overflow-y-auto select-none"
+      :style="outlineWidth ? { paddingLeft: `${64 + outlineWidth}px` } : undefined"
       @click="close"
       @scroll.passive="onScroll"
     >
@@ -522,25 +639,84 @@ watch(currentOverviewPage, async () => {
     </div>
   </Transition>
   <div
-    v-if="openSuggestions.length || onlySuggestions"
+    v-if="hasOpened"
     v-show="showOverview"
-    class="fixed top-5 left-16 z-modal flex gap-1.5"
+    ref="barElement"
+    class="slidev-quick-overview-bar fixed top-0 right-0 z-modal bg-main"
+    :style="{ left: `${outlineWidth ? outlineWidth + 32 : 0}px`, paddingLeft: `${outlineWidth ? 32 : 64}px` }"
+    @click.stop
   >
-    <button type="button" class="slidev-quick-overview-suggest-filter" title="Scroll to the previous open suggestion" @click.stop="jumpSuggestion(-1)">
-      ↑
+    <button type="button" :class="{ 'is-on': showOutline }" title="Show the modules and parts of the deck" @click="showOutline = !showOutline">
+      <span class="i-carbon:tree-view-alt" /> Structure
     </button>
-    <button type="button" class="slidev-quick-overview-suggest-filter" title="Scroll to the next open suggestion" @click.stop="jumpSuggestion(1)">
-      Next ↓
-    </button>
-  <button
-    type="button"
-    class="slidev-quick-overview-suggest-filter"
-    :class="{ 'is-on': onlySuggestions }"
-    :title="onlySuggestions ? 'Show all slides' : 'Show only the slides with an open suggestion'"
-    @click.stop="toggleSuggestionFilter"
+    <span class="slidev-quick-overview-bar-sep" />
+    <template v-for="v of VIEWS" :key="v.key">
+      <button
+        v-if="v.key === 'all' || viewCounts[v.key] || view === v.key"
+        type="button"
+        :class="{ 'is-on': view === v.key, 'is-suggest': v.key === 'suggest' }"
+        :title="v.title"
+        @click="setView(v.key)"
+      >
+        {{ v.label }} <span class="opacity-60">{{ viewCounts[v.key] }}</span>
+      </button>
+    </template>
+    <template v-if="hereModule">
+      <span class="slidev-quick-overview-bar-sep" />
+      <button
+        type="button" :class="{ 'is-on': handoutRange }"
+        title="Read the handout pages (slide and notes) here, two side by side; pick a module or part in the structure panel"
+        @click="toggleHandout"
+      >
+        <span class="i-carbon:document" /> Handout<template v-if="handoutRange">: <span class="truncate max-w-40">{{ handoutRange.name }}</span></template>
+      </button>
+      <a
+        v-if="handoutRange" class="slidev-quick-overview-bar-link" target="_blank"
+        :href="handoutHref(handoutRange.start, handoutRange.end)" title="Open these handout pages in their own tab"
+      >
+        <span class="i-carbon:launch" />
+      </a>
+    </template>
+    <template v-if="openSuggestions.length">
+      <button type="button" class="is-suggest" title="Scroll to the previous open suggestion" @click="jumpSuggestion(-1)">
+        ↑
+      </button>
+      <button type="button" class="is-suggest" title="Scroll to the next open suggestion" @click="jumpSuggestion(1)">
+        Next ↓
+      </button>
+    </template>
+  </div>
+  <iframe
+    v-if="hasOpened && handoutRange"
+    v-show="showOverview"
+    :key="`${handoutRange.start}-${handoutRange.end}`"
+    class="slidev-quick-overview-handout fixed right-0 bottom-0 z-modal bg-main"
+    :style="{ left: `${outlineWidth ? outlineWidth + 32 : 0}px`, top: `${barHeight || 60}px`, width: `calc(100% - ${outlineWidth ? outlineWidth + 32 : 0}px)`, height: `calc(100% - ${barHeight || 60}px)` }"
+    :src="handoutHref(handoutRange.start, handoutRange.end)"
+  />
+  <div
+    v-if="outlineWidth"
+    v-show="showOverview"
+    ref="outlineElement"
+    class="slidev-quick-overview-outline fixed left-0 top-0 bottom-0 z-modal bg-main border-r border-main overflow-y-auto"
+    :style="{ width: `${outlineWidth + 32}px` }"
+    @click.stop
   >
-    {{ openSuggestions.length }} open {{ openSuggestions.length === 1 ? 'suggestion' : 'suggestions' }}{{ onlySuggestions ? ' · show all slides' : ' · show only these' }}
-  </button>
+    <div class="slidev-quick-overview-outline-head">
+      {{ shownSlides.length }} of {{ slides.length }} slides
+    </div>
+    <template v-for="m of outline" :key="m.start">
+      <button type="button" class="is-module" :class="{ 'is-here': topNo >= m.start && topNo <= m.end }" @click="pickSection(m)">
+        <span class="truncate">{{ m.name }}</span><a class="slidev-quick-overview-outline-handout" target="_blank" :href="handoutHref(m.start, m.end)" title="Handout pages of this module" @click.stop><span class="i-carbon:document" /></a>
+        <span class="opacity-60">{{ m.n }}<template v-if="m.n !== m.total">/{{ m.total }}</template></span>
+      </button>
+      <button
+        v-for="p of m.parts" :key="p.start" type="button" class="is-part"
+        :class="{ 'is-here': topNo >= p.start && topNo <= p.end }" @click="pickSection(p)"
+      >
+        <span class="truncate">{{ p.name }}</span><span class="opacity-60">{{ p.n }}</span>
+      </button>
+    </template>
   </div>
   <div
     v-show="showOverview"
@@ -622,8 +798,7 @@ watch(currentOverviewPage, async () => {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.slidev-quick-overview-suggest button,
-.slidev-quick-overview-suggest-filter {
+.slidev-quick-overview-suggest button {
   flex: none;
   padding: 2px 7px;
   font-size: 10.5px;
@@ -636,13 +811,86 @@ watch(currentOverviewPage, async () => {
 }
 .slidev-quick-overview-suggest button:hover { background: #111; color: #fff; }
 .slidev-quick-overview-suggest button:disabled { opacity: 0.5; cursor: wait; }
-.slidev-quick-overview-suggest-filter {
+
+/* View and structure buttons above the grid */
+.slidev-quick-overview-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  /* A solid strip: the cards scroll under it, not through it */
+  padding: 12px 64px 10px;
+  border-bottom: 1px solid rgba(127, 127, 127, 0.3);
+}
+.slidev-quick-overview-bar button,
+.slidev-quick-overview-bar-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   padding: 4px 10px;
   font-size: 12px;
-  background: #fde68a;
-  border-color: #b45309;
+  font-weight: 600;
+  line-height: 1.3;
+  color: inherit;
+  background: var(--slidev-code-background, rgba(127, 127, 127, 0.12));
+  border: 1px solid rgba(127, 127, 127, 0.45);
+  border-radius: 4px;
+  cursor: pointer;
 }
-.slidev-quick-overview-suggest-filter.is-on { background: #111; color: #fde68a; }
+.slidev-quick-overview-bar button:hover,
+.slidev-quick-overview-bar-link:hover { border-color: currentColor; }
+.slidev-quick-overview-bar button.is-on {
+  color: #fff;
+  background: var(--slidev-theme-primary, #2563eb);
+  border-color: var(--slidev-theme-primary, #2563eb);
+}
+.slidev-quick-overview-bar button.is-suggest { color: #111; background: #fde68a; border-color: #b45309; }
+.slidev-quick-overview-bar button.is-suggest.is-on { color: #fde68a; background: #111; border-color: #fde68a; }
+.slidev-quick-overview-bar-sep { width: 1px; height: 18px; background: rgba(127, 127, 127, 0.45); }
+
+.slidev-quick-overview-outline { padding: 14px 8px 24px; font-size: 12px; }
+.slidev-quick-overview-outline-handout { display: inline-flex; visibility: hidden; opacity: 0.7; }
+.slidev-quick-overview-outline button:hover .slidev-quick-overview-outline-handout { visibility: visible; }
+.slidev-quick-overview-outline-handout:hover { opacity: 1; color: var(--slidev-theme-primary, #2563eb); }
+
+/* Thin scrollbars for the grid and the structure panel */
+.slidev-quick-overview,
+.slidev-quick-overview-outline {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(127, 127, 127, 0.55) transparent;
+}
+.slidev-quick-overview::-webkit-scrollbar,
+.slidev-quick-overview-outline::-webkit-scrollbar { width: 8px; }
+.slidev-quick-overview::-webkit-scrollbar-thumb,
+.slidev-quick-overview-outline::-webkit-scrollbar-thumb { background: rgba(127, 127, 127, 0.55); border-radius: 4px; }
+.slidev-quick-overview::-webkit-scrollbar-track,
+.slidev-quick-overview-outline::-webkit-scrollbar-track { background: transparent; }
+.slidev-quick-overview-outline-head {
+  padding: 4px 8px 10px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+.slidev-quick-overview-outline button {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 3px 8px;
+  text-align: left;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.slidev-quick-overview-outline button > .truncate { flex: 1; min-width: 0; }
+.slidev-quick-overview-handout { border: 0; }
+.slidev-quick-overview-outline button.is-module { margin-top: 6px; font-weight: 700; }
+.slidev-quick-overview-outline button.is-part { padding-left: 20px; opacity: 0.85; }
+.slidev-quick-overview-outline button:hover { border-color: rgba(127, 127, 127, 0.5); }
+.slidev-quick-overview-outline button.is-here { color: var(--slidev-theme-primary, #2563eb); border-color: currentColor; opacity: 1; }
 
 /* Each card is a fixed-size box: its slide never affects layout or paint outside. */
 .slidev-quick-overview-card {
