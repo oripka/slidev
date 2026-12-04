@@ -438,14 +438,15 @@ export function createSlidesLoader(
               filePath: slide.source.filepath,
               fileContent,
             }
-            server?.moduleGraph.invalidateModule(
-              server.moduleGraph.getModuleById(sourceIds.md[idx])!,
-            )
-            if (body.frontmatter) {
-              server?.moduleGraph.invalidateModule(
-                server.moduleGraph.getModuleById(sourceIds.frontmatter[idx])!,
-              )
+            // A slide nobody has opened yet has no module to invalidate
+            const invalidate = (id: string) => {
+              const mod = server?.moduleGraph.getModuleById(id)
+              if (mod)
+                server!.moduleGraph.invalidateModule(mod)
             }
+            invalidate(sourceIds.md[idx])
+            if (body.frontmatter)
+              invalidate(sourceIds.frontmatter[idx])
           }
 
           res.statusCode = 200

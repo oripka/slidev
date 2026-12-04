@@ -13,6 +13,7 @@ import { currentOverviewPage, overviewRowCount } from '../logic/overview'
 import { isScreenshotSupported } from '../logic/screenshot'
 import { formatSlideAge, isSlideEdited, isSlideNew, loadSlideAges, slideAges } from '../logic/slide-ages'
 import { isSlidePrintHidden, isSlideSkipped, isSlideSolution, useSlideStatusControls } from '../logic/slide-status'
+import { describeSuggestion, getSlideSuggestion, hasOpenSuggestion, useSlideSuggestions } from '../logic/slide-suggest'
 import { snapshotManager } from '../logic/snapshot'
 import { breakpoints, showOverview, windowSize } from '../state'
 import DrawingPreview from './DrawingPreview.vue'
@@ -32,6 +33,49 @@ function getClicksContext(route: SlideRoute) {
   return clicksContexts.get(route)!
 }
 const slideStatusControls = useSlideStatusControls()
+
+// Review suggestions (`suggest:` in a slide's frontmatter): a strip under the card with accept
+// and reject, and a filter that shows only the slides with an open suggestion.
+const suggestions = useSlideSuggestions()
+const openSuggestions = computed(() => hasOpened.value ? slides.value.filter(hasOpenSuggestion) : [])
+// The filter keeps the slides it started with: a decided card stays in place until the filter is
+// switched off, so the next card does not slide under the pointer.
+const filterNos = shallowRef<Set<number> | null>(null)
+const onlySuggestions = computed(() => filterNos.value != null)
+const shownSlides = computed(() => filterNos.value ? slides.value.filter(route => filterNos.value!.has(route.no)) : slides.value)
+// After a decision the next open suggestion comes into view
+async function decideSuggestion(route: SlideRoute, accept: boolean) {
+  await (accept ? suggestions.accept(route) : suggestions.reject(route))
+  const open = shownSlides.value.filter(hasOpenSuggestion)
+  const next = open.find(r => r.no > route.no) ?? open[0]
+  if (!next)
+    return
+  const pos = shownSlides.value.indexOf(next)
+  const top = paddingTop + Math.floor(pos / rowCount.value) * rowHeight.value
+  const el = overviewElement.value
+  // Only scroll when the card is not fully visible below the filter button
+  if (el && (top < el.scrollTop + 60 || top + cardHeight.value > el.scrollTop + el.clientHeight - 20))
+    el.scrollTo({ top: Math.max(0, top - 80), behavior: 'smooth' })
+}
+function suggestionTop(route: SlideRoute) {
+  return paddingTop + Math.floor(shownSlides.value.indexOf(route) / rowCount.value) * rowHeight.value
+}
+// Jump to the next (or previous) row that holds an open suggestion, from where the view is now
+function jumpSuggestion(direction: 1 | -1) {
+  const el = overviewElement.value
+  const open = shownSlides.value.filter(hasOpenSuggestion)
+  if (!el || !open.length)
+    return
+  const here = el.scrollTop + 80
+  const target = direction > 0
+    ? open.find(r => suggestionTop(r) > here + 4) ?? open[0]
+    : open.findLast(r => suggestionTop(r) < here - 4) ?? open[open.length - 1]
+  el.scrollTo({ top: Math.max(0, suggestionTop(target) - 80), behavior: 'smooth' })
+}
+function toggleSuggestionFilter() {
+  filterNos.value = filterNos.value ? null : new Set(openSuggestions.value.map(route => route.no))
+  overviewElement.value?.scrollTo({ top: 0 })
+}
 
 // Where a module or one of its parts starts: a small label above that card
 const sectionStarts = computed(() => {
@@ -151,7 +195,7 @@ const rowCount = computed(() => {
 })
 const cardHeight = computed(() => cardWidth.value / slideAspect.value + 2)
 const rowHeight = computed(() => cardHeight.value + rowGap)
-const totalRows = computed(() => Math.ceil(slides.value.length / rowCount.value))
+const totalRows = computed(() => Math.ceil(shownSlides.value.length / rowCount.value))
 const totalHeight = computed(() => Math.max(0, totalRows.value * rowHeight.value - rowGap))
 
 const rowRange = shallowRef({ start: 0, end: 0 })
@@ -165,12 +209,13 @@ function updateRowRange() {
 watch([scrollTop, rowHeight, totalRows, () => windowSize.height.value], updateRowRange, { immediate: true })
 
 const windowSlides = computed(() => {
-  const list = slides.value
+  const list = shownSlides.value
   const from = rowRange.value.start * rowCount.value
   const to = Math.min(list.length, (rowRange.value.end + 1) * rowCount.value)
   const items: { idx: number, route: SlideRoute }[] = []
-  for (let idx = from; idx < to; idx++)
-    items.push({ idx, route: list[idx] })
+  // `idx` stays the slide's index in the deck, also while the filter shortens the list
+  for (let pos = from; pos < to; pos++)
+    items.push({ idx: list[pos].no - 1, route: list[pos] })
   return items
 })
 
@@ -185,7 +230,8 @@ function measure() {
 }
 
 function pageScrollTop(page: number) {
-  const row = Math.floor(Math.max(0, page - 1) / rowCount.value)
+  const pos = onlySuggestions.value ? Math.max(0, shownSlides.value.findIndex(route => route.no >= page)) : Math.max(0, page - 1)
+  const row = Math.floor(pos / rowCount.value)
   const viewport = overviewElement.value?.clientHeight || windowSize.height.value
   const max = Math.max(0, totalHeight.value + paddingTop * 2 - viewport)
   return Math.min(max, Math.max(0, paddingTop + row * rowHeight.value + cardHeight.value / 2 - viewport / 2))
@@ -437,6 +483,28 @@ watch(currentOverviewPage, async () => {
               </SlideContainer>
             </div>
             <div
+              v-if="hasOpenSuggestion(route)"
+              class="slidev-quick-overview-suggest"
+              :style="{ width: `${cardWidth + 2}px` }"
+              :title="getSlideSuggestion(route)!.why"
+              @click.stop
+            >
+              <span class="slidev-quick-overview-suggest-text">
+                <b>Suggestion:</b>
+                {{ describeSuggestion(getSlideSuggestion(route)!) }}<template v-if="getSlideSuggestion(route)!.why">
+                  · {{ getSlideSuggestion(route)!.why }}
+                </template>
+              </span>
+              <template v-if="slideStatusControls.canUpdate.value">
+                <button type="button" title="Accept the suggestion" :disabled="suggestions.busy.value.has(route.no)" @click.stop="decideSuggestion(route, true)">
+                  Accept
+                </button>
+                <button type="button" title="Reject: remove the suggestion, change nothing" :disabled="suggestions.busy.value.has(route.no)" @click.stop="decideSuggestion(route, false)">
+                  Reject
+                </button>
+              </template>
+            </div>
+            <div
               class="absolute top-0"
               :style="`left: ${cardWidth + 5}px`"
             >
@@ -453,6 +521,27 @@ watch(currentOverviewPage, async () => {
       </div>
     </div>
   </Transition>
+  <div
+    v-if="openSuggestions.length || onlySuggestions"
+    v-show="showOverview"
+    class="fixed top-5 left-16 z-modal flex gap-1.5"
+  >
+    <button type="button" class="slidev-quick-overview-suggest-filter" title="Scroll to the previous open suggestion" @click.stop="jumpSuggestion(-1)">
+      ↑
+    </button>
+    <button type="button" class="slidev-quick-overview-suggest-filter" title="Scroll to the next open suggestion" @click.stop="jumpSuggestion(1)">
+      Next ↓
+    </button>
+  <button
+    type="button"
+    class="slidev-quick-overview-suggest-filter"
+    :class="{ 'is-on': onlySuggestions }"
+    :title="onlySuggestions ? 'Show all slides' : 'Show only the slides with an open suggestion'"
+    @click.stop="toggleSuggestionFilter"
+  >
+    {{ openSuggestions.length }} open {{ openSuggestions.length === 1 ? 'suggestion' : 'suggestions' }}{{ onlySuggestions ? ' · show all slides' : ' · show only these' }}
+  </button>
+  </div>
   <div
     v-show="showOverview"
     class="fixed top-4 right-4 z-modal text-gray-400 flex flex-col items-center gap-2"
@@ -505,6 +594,55 @@ watch(currentOverviewPage, async () => {
   color: inherit;
   opacity: 0.6;
 }
+
+/* A review suggestion lies over the lower edge of its card */
+.slidev-quick-overview-suggest {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  z-index: 2;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: #111;
+  background: #fde68a;
+  border: 1px solid #b45309;
+  border-radius: 0 0 4px 4px;
+  cursor: default;
+}
+.slidev-quick-overview-suggest-text {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.slidev-quick-overview-suggest button,
+.slidev-quick-overview-suggest-filter {
+  flex: none;
+  padding: 2px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #111;
+  background: #fff;
+  border: 1px solid #111;
+  border-radius: 3px;
+  cursor: pointer;
+}
+.slidev-quick-overview-suggest button:hover { background: #111; color: #fff; }
+.slidev-quick-overview-suggest button:disabled { opacity: 0.5; cursor: wait; }
+.slidev-quick-overview-suggest-filter {
+  padding: 4px 10px;
+  font-size: 12px;
+  background: #fde68a;
+  border-color: #b45309;
+}
+.slidev-quick-overview-suggest-filter.is-on { background: #111; color: #fde68a; }
 
 /* Each card is a fixed-size box: its slide never affects layout or paint outside. */
 .slidev-quick-overview-card {
