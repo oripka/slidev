@@ -43,15 +43,16 @@ const openSuggestions = computed(() => hasOpened.value ? slides.value.filter(has
 type OverviewView = 'all' | 'course' | 'pdf' | 'skipped' | 'optional' | 'solution' | 'changed' | 'suggest'
   | 'stories' | 'participant' | 'questions' | 'quiz' | 'labs'
 // `group: 'kind'` views filter by what a slide is rather than by its status; the bar sets them apart.
-const VIEWS: { key: OverviewView, label: string, title: string, group?: 'kind', test: (route: SlideRoute) => boolean }[] = [
+// `group`: the main views are buttons; status and kind views are two dropdowns, so the bar stays one line.
+const VIEWS: { key: OverviewView, label: string, title: string, group?: 'status' | 'kind', test: (route: SlideRoute) => boolean }[] = [
   { key: 'all', label: 'All', title: 'Every slide of the deck', test: () => true },
   { key: 'course', label: 'Course', title: 'The presented sequence: no skipped slides, no hidden solutions', test: route => !isSlideOutOfSequence(route) },
   { key: 'pdf', label: 'PDF', title: 'What the participant PDFs contain', test: isSlidePrintable },
-  { key: 'skipped', label: 'Skipped', title: 'Slides marked skip', test: isSlideSkipped },
-  { key: 'optional', label: 'Optional', title: 'Slides marked optional (deep dive)', test: route => Boolean(getSlideFrontmatter(route).optional) },
-  { key: 'solution', label: 'Solutions', title: 'Solution and debrief slides', test: isSlideSolution },
-  { key: 'changed', label: 'Changed', title: 'Slides added or edited recently', test: route => isSlideNew(route) || isSlideEdited(route) },
-  { key: 'suggest', label: 'Suggestions', title: 'Slides with an open review suggestion', test: hasOpenSuggestion },
+  { key: 'skipped', group: 'status', label: 'Skipped', title: 'Slides marked skip', test: isSlideSkipped },
+  { key: 'optional', group: 'status', label: 'Optional', title: 'Slides marked optional (deep dive)', test: route => Boolean(getSlideFrontmatter(route).optional) },
+  { key: 'solution', group: 'status', label: 'Solutions', title: 'Solution and debrief slides', test: isSlideSolution },
+  { key: 'changed', group: 'status', label: 'Changed', title: 'Slides added or edited recently', test: route => isSlideNew(route) || isSlideEdited(route) },
+  { key: 'suggest', group: 'status', label: 'Suggestions', title: 'Slides with an open review suggestion', test: hasOpenSuggestion },
   { key: 'stories', label: 'Stories', group: 'kind', title: 'Scenario and story slides (frontmatter story: participant, trainer, invented or public)', test: route => Boolean(getSlideStory(route)) },
   { key: 'participant', label: 'Course stories', group: 'kind', title: 'Stories participants told (story: participant): trainer editions only, never in participant PDFs', test: isParticipantStory },
   { key: 'questions', label: 'Class questions', group: 'kind', title: 'Slides that ask the class (ask:)', test: route => Boolean(getSlideFrontmatter(route).ask) },
@@ -59,6 +60,14 @@ const VIEWS: { key: OverviewView, label: string, title: string, group?: 'kind', 
   { key: 'labs', label: 'Labs', group: 'kind', title: 'Hands-on lab slides (layout handson)', test: route => getSlideFrontmatter(route).layout === 'handson' },
 ]
 const STORY_LABELS: Record<string, string> = { participant: 'Course story', trainer: 'Story', invented: 'Invented', public: 'Public case' }
+const mainViews = VIEWS.filter(v => !v.group)
+const statusViews = VIEWS.filter(v => v.group === 'status')
+const kindViews = VIEWS.filter(v => v.group === 'kind')
+const viewGroup = computed(() => VIEWS.find(v => v.key === view.value)?.group)
+function pickView(event: Event) {
+  const select = event.target as HTMLSelectElement
+  setView((select.value || 'all') as OverviewView)
+}
 const view = ref<OverviewView>('all')
 const filterNos = shallowRef<Set<number> | null>(null)
 const viewCounts = computed(() => {
@@ -666,18 +675,48 @@ watch(currentOverviewPage, async () => {
       <span class="i-carbon:tree-view-alt" /> Structure
     </button>
     <span class="slidev-quick-overview-bar-sep" />
-    <template v-for="(v, i) of VIEWS" :key="v.key">
-      <span v-if="v.group && !VIEWS[i - 1]?.group" class="slidev-quick-overview-bar-sep" />
+    <div class="slidev-quick-overview-seg" role="group" aria-label="Views">
       <button
-        v-if="v.key === 'all' || viewCounts[v.key] || view === v.key"
-        type="button"
-        :class="{ 'is-on': view === v.key, 'is-suggest': v.key === 'suggest' }"
-        :title="v.title"
-        @click="setView(v.key)"
+        v-for="v of mainViews" :key="v.key" type="button"
+        :class="{ 'is-on': view === v.key }" :title="v.title" @click="setView(v.key)"
       >
         {{ v.label }} <span class="opacity-60">{{ viewCounts[v.key] }}</span>
       </button>
-    </template>
+    </div>
+    <select
+      class="slidev-quick-overview-pick" :class="{ 'is-on': viewGroup === 'status' }"
+      title="Filter by status: skipped, optional, solutions, recently changed, open suggestions"
+      :value="viewGroup === 'status' ? view : ''" @change="pickView"
+    >
+      <option value="">
+        Status
+      </option>
+      <template v-for="v of statusViews" :key="v.key">
+        <option v-if="viewCounts[v.key] || view === v.key" :value="v.key" :title="v.title">
+          {{ v.label }} · {{ viewCounts[v.key] }}
+        </option>
+      </template>
+    </select>
+    <select
+      class="slidev-quick-overview-pick" :class="{ 'is-on': viewGroup === 'kind' }"
+      title="Filter by kind of slide: stories, course stories, class questions, quiz, labs"
+      :value="viewGroup === 'kind' ? view : ''" @change="pickView"
+    >
+      <option value="">
+        Kind
+      </option>
+      <template v-for="v of kindViews" :key="v.key">
+        <option v-if="viewCounts[v.key] || view === v.key" :value="v.key" :title="v.title">
+          {{ v.label }} · {{ viewCounts[v.key] }}
+        </option>
+      </template>
+    </select>
+    <button
+      v-if="openSuggestions.length && view !== 'suggest'" type="button" class="is-suggest"
+      title="Slides with an open review suggestion" @click="setView('suggest')"
+    >
+      Suggestions <span class="opacity-60">{{ openSuggestions.length }}</span>
+    </button>
     <template v-if="hereModule">
       <span class="slidev-quick-overview-bar-sep" />
       <button
@@ -836,7 +875,8 @@ watch(currentOverviewPage, async () => {
   align-items: center;
   gap: 6px;
   /* A solid strip: the cards scroll under it, not through it */
-  padding: 12px 64px 10px;
+  /* Room on the right for the class-mode chip and the close button */
+  padding: 12px 180px 10px 64px;
   border-bottom: 1px solid rgba(127, 127, 127, 0.3);
 }
 .slidev-quick-overview-bar button,
@@ -864,6 +904,28 @@ watch(currentOverviewPage, async () => {
 .slidev-quick-overview-bar button.is-suggest { color: #111; background: #fde68a; border-color: #b45309; }
 .slidev-quick-overview-bar button.is-suggest.is-on { color: #fde68a; background: #111; border-color: #fde68a; }
 .slidev-quick-overview-bar-sep { width: 1px; height: 18px; background: rgba(127, 127, 127, 0.45); }
+.slidev-quick-overview-seg { display: inline-flex; }
+.slidev-quick-overview-bar .slidev-quick-overview-seg button { border-radius: 0; margin-left: -1px; }
+.slidev-quick-overview-bar .slidev-quick-overview-seg button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+.slidev-quick-overview-bar .slidev-quick-overview-seg button:last-child { border-radius: 0 4px 4px 0; }
+.slidev-quick-overview-pick {
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: inherit;
+  background: var(--slidev-code-background, rgba(127, 127, 127, 0.12));
+  border: 1px solid rgba(127, 127, 127, 0.45);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.slidev-quick-overview-pick:hover { border-color: currentColor; }
+.slidev-quick-overview-pick.is-on {
+  color: #fff;
+  background: var(--slidev-theme-primary, #2563eb);
+  border-color: var(--slidev-theme-primary, #2563eb);
+}
+.slidev-quick-overview-pick option { color: #111; background: #fff; }
 
 .slidev-quick-overview-outline { padding: 14px 8px 24px; font-size: 12px; }
 .slidev-quick-overview-outline-handout { display: inline-flex; visibility: hidden; opacity: 0.7; }
