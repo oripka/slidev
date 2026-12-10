@@ -41,7 +41,7 @@ const openSuggestions = computed(() => hasOpened.value ? slides.value.filter(has
 // Views: which slides the overview shows. A view keeps the slides it started with, so a card
 // that is decided or re-marked stays in place until the view is chosen again.
 type OverviewView = 'all' | 'course' | 'pdf' | 'skipped' | 'optional' | 'solution' | 'changed' | 'suggest'
-  | 'stories' | 'participant' | 'questions' | 'quiz' | 'labs'
+  | 'stories' | 'mine' | 'participant' | 'public' | 'questions' | 'quiz' | 'labs'
 // `group: 'kind'` views filter by what a slide is rather than by its status; the bar sets them apart.
 // `group`: the main views are buttons; status and kind views are two dropdowns, so the bar stays one line.
 const VIEWS: { key: OverviewView, label: string, title: string, group?: 'status' | 'kind', test: (route: SlideRoute) => boolean }[] = [
@@ -53,13 +53,15 @@ const VIEWS: { key: OverviewView, label: string, title: string, group?: 'status'
   { key: 'solution', group: 'status', label: 'Solutions', title: 'Solution and debrief slides', test: isSlideSolution },
   { key: 'changed', group: 'status', label: 'Changed', title: 'Slides added or edited recently', test: route => isSlideNew(route) || isSlideEdited(route) },
   { key: 'suggest', group: 'status', label: 'Suggestions', title: 'Slides with an open review suggestion', test: hasOpenSuggestion },
-  { key: 'stories', label: 'Stories', group: 'kind', title: 'Scenario and story slides (frontmatter story: participant, trainer, invented or public)', test: route => Boolean(getSlideStory(route)) },
-  { key: 'participant', label: 'Course stories', group: 'kind', title: 'Stories participants told (story: participant): trainer editions only, never in participant PDFs', test: isParticipantStory },
+  { key: 'stories', label: 'All stories', group: 'kind', title: 'Every scenario and story slide (frontmatter story:)', test: route => Boolean(getSlideStory(route)) },
+  { key: 'mine', label: 'My stories', group: 'kind', title: 'The trainer\'s own cases and invented scenarios (story: trainer or invented)', test: route => ['trainer', 'invented'].includes(getSlideStory(route) ?? '') },
+  { key: 'participant', label: 'Participant stories', group: 'kind', title: 'Stories participants told (story: participant): trainer editions only, never in participant PDFs', test: isParticipantStory },
+  { key: 'public', label: 'Public cases', group: 'kind', title: 'Published cases with an external source (story: public)', test: route => getSlideStory(route) === 'public' },
   { key: 'questions', label: 'Class questions', group: 'kind', title: 'Slides that ask the class (ask:)', test: route => Boolean(getSlideFrontmatter(route).ask) },
   { key: 'quiz', label: 'Quiz', group: 'kind', title: 'Quiz slides and review questions (layout quiz…, review:)', test: route => isSlideReview(route) || String(getSlideFrontmatter(route).layout ?? '').startsWith('quiz') },
   { key: 'labs', label: 'Labs', group: 'kind', title: 'Hands-on lab slides (layout handson)', test: route => getSlideFrontmatter(route).layout === 'handson' },
 ]
-const STORY_LABELS: Record<string, string> = { participant: 'Course story', trainer: 'Story', invented: 'Invented', public: 'Public case' }
+const STORY_LABELS: Record<string, string> = { participant: 'Participant', trainer: 'My story', invented: 'My story · invented', public: 'Public case' }
 const mainViews = VIEWS.filter(v => !v.group)
 const statusViews = VIEWS.filter(v => v.group === 'status')
 const kindViews = VIEWS.filter(v => v.group === 'kind')
@@ -699,7 +701,7 @@ watch(currentOverviewPage, async () => {
     </select>
     <select
       class="slidev-quick-overview-pick" :class="{ 'is-on': viewGroup === 'kind' }"
-      title="Filter by kind of slide: stories, course stories, class questions, quiz, labs"
+      title="Filter by kind of slide: stories (mine, participants', public), class questions, quiz, labs"
       :value="viewGroup === 'kind' ? view : ''" @change="pickView"
     >
       <option value="">
