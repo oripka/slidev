@@ -12,7 +12,7 @@ import { getSlideModules } from '../logic/modules'
 import { currentOverviewPage, overviewRowCount } from '../logic/overview'
 import { isScreenshotSupported } from '../logic/screenshot'
 import { formatSlideAge, isSlideEdited, isSlideNew, loadSlideAges, slideAges } from '../logic/slide-ages'
-import { getSlideFrontmatter, isSlideOutOfSequence, isSlidePrintable, isSlidePrintHidden, isSlideSkipped, isSlideSolution, useSlideStatusControls } from '../logic/slide-status'
+import { getSlideFrontmatter, getSlideStory, isParticipantStory, isSlideOutOfSequence, isSlidePrintable, isSlidePrintHidden, isSlideReview, isSlideSkipped, isSlideSolution, useSlideStatusControls } from '../logic/slide-status'
 import { describeSuggestion, getSlideSuggestion, hasOpenSuggestion, useSlideSuggestions } from '../logic/slide-suggest'
 import { snapshotManager } from '../logic/snapshot'
 import { breakpoints, showOverview, windowSize } from '../state'
@@ -41,7 +41,9 @@ const openSuggestions = computed(() => hasOpened.value ? slides.value.filter(has
 // Views: which slides the overview shows. A view keeps the slides it started with, so a card
 // that is decided or re-marked stays in place until the view is chosen again.
 type OverviewView = 'all' | 'course' | 'pdf' | 'skipped' | 'optional' | 'solution' | 'changed' | 'suggest'
-const VIEWS: { key: OverviewView, label: string, title: string, test: (route: SlideRoute) => boolean }[] = [
+  | 'stories' | 'participant' | 'questions' | 'quiz' | 'labs'
+// `group: 'kind'` views filter by what a slide is rather than by its status; the bar sets them apart.
+const VIEWS: { key: OverviewView, label: string, title: string, group?: 'kind', test: (route: SlideRoute) => boolean }[] = [
   { key: 'all', label: 'All', title: 'Every slide of the deck', test: () => true },
   { key: 'course', label: 'Course', title: 'The presented sequence: no skipped slides, no hidden solutions', test: route => !isSlideOutOfSequence(route) },
   { key: 'pdf', label: 'PDF', title: 'What the participant PDFs contain', test: isSlidePrintable },
@@ -50,7 +52,13 @@ const VIEWS: { key: OverviewView, label: string, title: string, test: (route: Sl
   { key: 'solution', label: 'Solutions', title: 'Solution and debrief slides', test: isSlideSolution },
   { key: 'changed', label: 'Changed', title: 'Slides added or edited recently', test: route => isSlideNew(route) || isSlideEdited(route) },
   { key: 'suggest', label: 'Suggestions', title: 'Slides with an open review suggestion', test: hasOpenSuggestion },
+  { key: 'stories', label: 'Stories', group: 'kind', title: 'Scenario and story slides (frontmatter story: participant, trainer, invented or public)', test: route => Boolean(getSlideStory(route)) },
+  { key: 'participant', label: 'Course stories', group: 'kind', title: 'Stories participants told (story: participant): trainer editions only, never in participant PDFs', test: isParticipantStory },
+  { key: 'questions', label: 'Class questions', group: 'kind', title: 'Slides that ask the class (ask:)', test: route => Boolean(getSlideFrontmatter(route).ask) },
+  { key: 'quiz', label: 'Quiz', group: 'kind', title: 'Quiz slides and review questions (layout quiz…, review:)', test: route => isSlideReview(route) || String(getSlideFrontmatter(route).layout ?? '').startsWith('quiz') },
+  { key: 'labs', label: 'Labs', group: 'kind', title: 'Hands-on lab slides (layout handson)', test: route => getSlideFrontmatter(route).layout === 'handson' },
 ]
+const STORY_LABELS: Record<string, string> = { participant: 'Course story', trainer: 'Story', invented: 'Invented', public: 'Public case' }
 const view = ref<OverviewView>('all')
 const filterNos = shallowRef<Set<number> | null>(null)
 const viewCounts = computed(() => {
@@ -548,7 +556,7 @@ watch(currentOverviewPage, async () => {
               @dragend="drag = null"
             >
               <div
-                v-if="isSlideSkipped(route) || isSlidePrintHidden(route) || isSlideSolution(route) || isSlideNew(route) || isSlideEdited(route)"
+                v-if="isSlideSkipped(route) || isSlidePrintHidden(route) || isSlideSolution(route) || getSlideStory(route) || isSlideNew(route) || isSlideEdited(route)"
                 class="absolute right-1.5 top-1.5 z-1 flex gap-1 text-[9px] leading-none font-bold uppercase tracking-wide pointer-events-none shadow-sm"
               >
                 <span
@@ -582,6 +590,14 @@ watch(currentOverviewPage, async () => {
                   class="rounded bg-emerald-600 text-white px-1.5 py-0.5 dark:bg-emerald-400 dark:text-black"
                 >
                   Solution
+                </span>
+                <span
+                  v-if="getSlideStory(route)"
+                  class="rounded px-1.5 py-0.5"
+                  :class="isParticipantStory(route) ? 'bg-violet-600 text-white dark:bg-violet-400 dark:text-black' : 'border border-violet-600 text-violet-700 bg-white/80 dark:border-violet-400 dark:text-violet-300 dark:bg-black/60'"
+                  :title="isParticipantStory(route) ? 'A participant told this story: trainer editions only' : `story: ${getSlideStory(route)}`"
+                >
+                  {{ STORY_LABELS[getSlideStory(route)!] ?? getSlideStory(route) }}
                 </span>
               </div>
               <SlideContainer
@@ -650,7 +666,8 @@ watch(currentOverviewPage, async () => {
       <span class="i-carbon:tree-view-alt" /> Structure
     </button>
     <span class="slidev-quick-overview-bar-sep" />
-    <template v-for="v of VIEWS" :key="v.key">
+    <template v-for="(v, i) of VIEWS" :key="v.key">
+      <span v-if="v.group && !VIEWS[i - 1]?.group" class="slidev-quick-overview-bar-sep" />
       <button
         v-if="v.key === 'all' || viewCounts[v.key] || view === v.key"
         type="button"

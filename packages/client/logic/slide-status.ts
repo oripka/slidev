@@ -70,9 +70,27 @@ export function isSlidePrintHidden(route: SlideRoute | undefined) {
   return Boolean(frontmatter.hideprint || frontmatter.hidePrint)
 }
 
+/**
+ * `story: participant | trainer | invented | public` says whose case a scenario slide tells:
+ * one a participant told in a course, the trainer's own, one made up for the discussion, or a
+ * published case. The overview filters by it.
+ */
+export function getSlideStory(route: SlideRoute | undefined): string | undefined {
+  const story = getSlideFrontmatter(route).story
+  return story ? String(story) : undefined
+}
+
+/** A story a participant told in a course: printed only in the trainer editions, like a solution. */
+export function isParticipantStory(route: SlideRoute | undefined) {
+  return getSlideStory(route) === 'participant'
+}
+
 export function isSlidePrintable(route: SlideRoute | undefined) {
   if (!route || isSlidePrintHidden(route))
     return false
+  // A participant's story never reaches a participant PDF, whatever else the slide is marked.
+  if (isParticipantStory(route))
+    return isSolutionExport() && (!isSlideSkipped(route) || isSlideSolution(route) || getSlideFrontmatter(route).print === true)
   // A solution slide follows the export edition, whether or not it is also skipped.
   if (isSlideSolution(route))
     return isSolutionExport()
